@@ -7,19 +7,19 @@
 (function () {
   'use strict';
   var L = window.Level, TS = L.TS, H = L.H, VH = H * TS, GY = L.GY, T = L.T, DOOR_X = L.DOOR_X;
-  var FONT = "Sarabun,'Noto Sans Thai',Loma,Tahoma,sans-serif";
 
   // ค่าฟิสิกส์ (พิกเซล/วินาที)
   var MAXV = 150, ACC = 1100, FRIC = 1500, GRAV = 1500, JV = 520, MAXFALL = 640;
+  var POS_SOLO = 1.2;        // โหมดเล่นแยก: ส่งตำแหน่งให้ครูดูสดเท่านั้น จึงส่งห่างขึ้น
   var POS_INTERVAL = 0.3;    // วินาที ระหว่างการส่งตำแหน่ง (เพิ่มค่านี้ให้ประหยัดข้อมูล เช่น 0.4)
 
   var cv, ctx, dpr = 1, scale = 1, viewW = 640;
-  var lv, cfg, hooks, P, spr, qmap, me;
+  var lv, cfg, hooks, P, qmap, me;
   var running = false, raf = 0, lastT = 0, acc = 0, gtime = 0;
   var keys = { left: false, right: false, jump: false }, prevJump = false;
   var camX = 0, ghosts = {}, parts = [], bumpT = {};
   var doorOpen = false, doorAnim = 0, timeUpFired = false;
-  var statsT = 0, posT = 0, lastPos = '', statsDirty = true, floorTile = null, skyGrad = null;
+  var statsT = 0, posT = 0, lastPos = '', statsDirty = true;
   var audio = null, muted = false;
 
   /* ---------- เสียง ---------- */
@@ -51,7 +51,7 @@
     stop();
     cv = o.canvas; ctx = cv.getContext('2d');
     cfg = o.cfg; hooks = o.hooks; lv = o.level; me = o.me;
-    spr = Sprites.tiles();
+    Render.init();
     qmap = {};
     lv.qblocks.forEach(function (q, i) { qmap[q.ty * lv.rowW + q.tx] = i; });
     var rs = o.restore || {};
@@ -96,7 +96,6 @@
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     scale = h / VH;
     viewW = w / scale;
-    skyGrad = null;
   }
 
   function onKey(e) {
@@ -115,7 +114,7 @@
   /* ---------- ลูป ---------- */
   function loop(t) {
     if (!running) return;
-    var dt = Math.min(0.1, (t - lastT) / 1000); lastT = t; acc += dt;
+    var dt = Math.max(0, Math.min(0.1, (t - lastT) / 1000)); lastT = t; acc += dt;
     var guard = 0;
     while (acc >= 1 / 60 && guard++ < 8) { step(1 / 60); acc -= 1 / 60; }
     render(dt);
@@ -192,7 +191,7 @@
     // ส่งข้อมูล
     statsT -= dt; posT -= dt;
     if (statsT <= 0) { statsT = 1.5; emitStats(false); }
-    if (posT <= 0) { posT = POS_INTERVAL; emitPos(); }
+    if (posT <= 0) { posT = cfg.share ? POS_INTERVAL : POS_SOLO; emitPos(); }
   }
 
   function updatePlayer(dt, now) {
@@ -384,7 +383,7 @@
   }
   function animCode() { return { idle: 0, walk1: 1, walk2: 1, jump: 2, ask: 3 }[P.anim] || 0; }
   function emitPos(force) {
-    if (!cfg.share || !hooks.onPos) return;
+    if (!hooks.onPos) return;
     var s = Math.round(P.x) + ',' + Math.round(P.y) + ',' + P.face + ',' + (P.state === 'done' ? 4 : animCode());
     if (s !== lastPos || force) { lastPos = s; hooks.onPos(s); }
   }
@@ -403,160 +402,8 @@
   }
   function removeGhost(uid) { delete ghosts[uid]; }
 
-  /* ---------- วาด ---------- */
-  function txt(s, x, y, size, color, align, stroke) {
-    ctx.font = 'bold ' + size + 'px ' + FONT;
-    ctx.textAlign = align || 'center';
-    if (stroke) { ctx.lineWidth = 3; ctx.strokeStyle = stroke; ctx.strokeText(s, x, y); }
-    ctx.fillStyle = color; ctx.fillText(s, x, y);
-  }
-  function mkFloor() {
-    var c = document.createElement('canvas'); c.width = c.height = TS; var x = c.getContext('2d');
-    x.fillStyle = '#b98a5a'; x.fillRect(0, 0, TS, TS);
-    x.fillStyle = '#9c7143'; x.fillRect(0, 0, TS, 2); x.fillRect(0, 12, TS, 1); x.fillRect(8, 0, 1, 12); x.fillRect(17, 13, 1, 11);
-    x.fillStyle = '#cfa070'; x.fillRect(0, 2, TS, 1);
-    return c;
-  }
-
-  function drawBackground() {
-    if (!skyGrad) { skyGrad = ctx.createLinearGradient(0, 0, 0, VH); skyGrad.addColorStop(0, '#7fd0ff'); skyGrad.addColorStop(0.7, '#cdf1ff'); skyGrad.addColorStop(1, '#eaffdf'); }
-    ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, viewW, VH);
-    // เมฆ
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    for (var i = 0; i < 12; i++) {
-      var cx = ((i * 230 + (i * 53) % 90 - camX * 0.22) % 2760 + 2760) % 2760 - 200;
-      var cy = 30 + (i * 37) % 70;
-      ctx.fillRect(cx, cy + 10, 60, 14); ctx.fillRect(cx + 10, cy, 40, 14); ctx.fillRect(cx + 40, cy + 6, 36, 14); ctx.fillRect(cx - 12, cy + 14, 30, 10);
-    }
-    // เนินเขา 2 ชั้น
-    function hills(f, base, amp, col) {
-      ctx.fillStyle = col;
-      for (var sx = 0; sx < viewW + 6; sx += 6) {
-        var wx = sx + camX * f;
-        var y = base + Math.sin(wx / 95) * amp + Math.sin(wx / 31) * (amp / 4);
-        ctx.fillRect(sx, y, 6, VH - y);
-      }
-    }
-    hills(0.35, 235, 26, '#9bdc8a');
-    hills(0.6, 268, 16, '#6fc77a');
-  }
-
-  function drawRoom() {
-    var rw = DOOR_X * TS;
-    if (camX > rw + 40) return;
-    // ผนังห้อง
-    ctx.fillStyle = '#f6ecd2'; ctx.fillRect(TS, TS, rw - TS, GY * TS - TS);
-    ctx.fillStyle = '#e5d4a8'; ctx.fillRect(TS, (GY - 3) * TS, rw - TS, 3 * TS);
-    ctx.fillStyle = '#cdb888'; ctx.fillRect(TS, (GY - 3) * TS, rw - TS, 3);
-    // กระดานดำ
-    ctx.fillStyle = '#7b5a3c'; ctx.fillRect(2 * TS - 4, 2 * TS + 4, 7 * TS + 8, 4 * TS + 8);
-    ctx.fillStyle = '#2f5d50'; ctx.fillRect(2 * TS, 2 * TS + 8, 7 * TS, 4 * TS);
-    ctx.fillStyle = '#9a7452'; ctx.fillRect(2 * TS, 6 * TS + 10, 7 * TS, 5);
-    txt('ห้องเรียนเคมี', 5.5 * TS, 3.7 * TS, 15, '#ffffff', 'center');
-    var msg = P && P.state === 'lobby' ? (cfg.startAt ? 'เตรียมตัว…' : 'รอครูกดเริ่มเกม…') : 'ไปกันเลย!';
-    txt(msg, 5.5 * TS, 4.9 * TS, 12, '#ffe066', 'center');
-    txt('H₂O  CO₂  NaCl', 5.5 * TS, 5.7 * TS, 9, '#bfe6d8', 'center');
-    // หน้าต่าง
-    for (var w = 0; w < 2; w++) {
-      var wx = (10 + w * 2.3) * TS;
-      ctx.fillStyle = '#8c6a47'; ctx.fillRect(wx - 3, 3 * TS - 3, 2 * TS + 6, 3 * TS + 6);
-      ctx.fillStyle = '#9fdcff'; ctx.fillRect(wx, 3 * TS, 2 * TS, 3 * TS);
-      ctx.fillStyle = '#8c6a47'; ctx.fillRect(wx + TS - 1, 3 * TS, 2, 3 * TS); ctx.fillRect(wx, 4.5 * TS - 1, 2 * TS, 2);
-    }
-  }
-
-  function drawDoor() {
-    var x = DOOR_X * TS, y0 = (GY - 3) * TS, hh = 3 * TS;
-    ctx.save(); ctx.beginPath(); ctx.rect(x, y0, TS, hh); ctx.clip();
-    var oy = -hh * doorAnim;
-    ctx.fillStyle = '#5d3a17'; ctx.fillRect(x, y0 + oy, TS, hh);
-    ctx.fillStyle = '#a0662f'; ctx.fillRect(x + 2, y0 + oy + 2, TS - 4, hh - 2);
-    ctx.fillStyle = '#c28a50'; ctx.fillRect(x + 4, y0 + oy + 6, TS - 8, 18);
-    ctx.fillStyle = '#8a5524'; ctx.fillRect(x + 4, y0 + oy + 30, TS - 8, 34);
-    ctx.fillStyle = '#ffd23f'; ctx.fillRect(x + 4, y0 + oy + 44, 4, 4);
-    ctx.restore();
-  }
-
-  function drawTiles(time) {
-    var tx0 = Math.max(0, Math.floor(camX / TS)), tx1 = Math.min(lv.W - 1, Math.ceil((camX + viewW) / TS));
-    var frameQ = Math.floor(time * 3) % 2;
-    if (!floorTile) floorTile = mkFloor();
-    for (var ty = 0; ty < H; ty++) {
-      for (var tx = tx0; tx <= tx1; tx++) {
-        var t = lv.tiles[ty * lv.rowW + tx];
-        if (!t || t === T.DOOR) continue;
-        var key = ty * lv.rowW + tx, x = tx * TS, y = ty * TS, img = null;
-        if (bumpT[key]) y -= Math.sin(Math.min(1, bumpT[key] / 0.16) * Math.PI) * 6;
-        if (t === T.GROUND) img = tx <= DOOR_X ? floorTile : (ty === GY ? spr.grass : spr.dirt);
-        else if (t === T.BRICK) img = spr.brick;
-        else if (t === T.QBLOCK) img = spr.q[frameQ];
-        else if (t === T.USED) img = spr.used;
-        else if (t === T.STONE) img = spr.stone;
-        else if (t === T.WALL) img = spr.wall;
-        else if (t === T.PIPE) {
-          var top = lv.tiles[(ty - 1) * lv.rowW + tx] !== T.PIPE;
-          var left = lv.tiles[ty * lv.rowW + tx - 1] !== T.PIPE;
-          img = spr.pipe[(top ? 't' : 'b') + (left ? 'l' : 'r')];
-        }
-        if (img) ctx.drawImage(img, x, y);
-      }
-    }
-  }
-
-  function drawFlags(time) {
-    for (var i = 0; i < lv.checkpoints.length; i++) {
-      var cp = lv.checkpoints[i], x = cp.tx * TS + 4;
-      if (x < camX - 30 || x > camX + viewW + 30) continue;
-      var on = P.cp >= i;
-      ctx.fillStyle = '#6b7380'; ctx.fillRect(x, GY * TS - 40, 3, 40);
-      ctx.fillStyle = on ? '#35c56b' : '#9aa3b2';
-      ctx.beginPath(); ctx.moveTo(x + 3, GY * TS - 40); ctx.lineTo(x + 20, GY * TS - 33 + Math.sin(time * 5) * (on ? 1.5 : 0)); ctx.lineTo(x + 3, GY * TS - 26); ctx.fill();
-    }
-    // เส้นชัย
-    var fx = lv.finishX;
-    if (fx > camX - 80 && fx < camX + viewW + 160) {
-      ctx.fillStyle = '#c9ced8'; ctx.fillRect(fx, GY * TS - 7 * TS, 4, 7 * TS);
-      ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(fx + 2, GY * TS - 7 * TS, 5, 0, 6.3); ctx.fill();
-      var fy = P.finished ? GY * TS - 40 : GY * TS - 7 * TS + 8;
-      ctx.fillStyle = '#e8456b'; ctx.beginPath(); ctx.moveTo(fx + 4, fy); ctx.lineTo(fx + 36, fy + 12); ctx.lineTo(fx + 4, fy + 24); ctx.fill();
-      // ปราสาท
-      var cx = lv.castleX, cy = GY * TS - 4 * TS;
-      ctx.fillStyle = '#9aa3b2'; ctx.fillRect(cx, cy, 4 * TS, 4 * TS);
-      ctx.fillStyle = '#7d8696'; for (var k = 0; k < 4; k++) ctx.fillRect(cx + k * TS + 4, cy - 10, 14, 10);
-      ctx.fillStyle = '#3b2f2f'; ctx.fillRect(cx + 1.5 * TS, cy + 2.2 * TS, TS, 1.8 * TS); ctx.beginPath(); ctx.arc(cx + 2 * TS, cy + 2.2 * TS, TS / 2, Math.PI, 0); ctx.fill();
-      txt('จบด่าน', cx + 2 * TS, cy + 1.2 * TS, 12, '#ffffff', 'center');
-    }
-  }
-
-  function drawCoins(time) {
-    for (var i = 0; i < lv.coins.length; i++) {
-      var c = lv.coins[i];
-      if (c.got || c.x < camX - 16 || c.x > camX + viewW + 16) continue;
-      ctx.drawImage(spr.coin[Math.floor(time * 8 + i) % 4], c.x - 8, c.y - 8 + Math.sin(time * 3 + i) * 1.5);
-    }
-  }
-  function drawEnemies(time) {
-    for (var i = 0; i < lv.enemies.length; i++) {
-      var e = lv.enemies[i];
-      if (e.x < camX - 30 || e.x > camX + viewW + 30) continue;
-      var s = Sprites.enemy(e.kind);
-      if (e.dead) { if (e.dead < 0.6) ctx.drawImage(s.flat, e.x - 2, e.y); continue; }
-      ctx.drawImage(Math.floor(time * 4 + i) % 2 ? s.w1 : s.w2, e.x - 2, e.y);
-    }
-  }
-
-  function drawPlayerSprite(color, hat, x, y, w, h, face, anim, alpha) {
-    var fr = Sprites.player(color, hat)[anim] || Sprites.player(color, hat).idle;
-    var img = fr[face < 0 ? 1 : 0];
-    if (alpha !== 1) ctx.globalAlpha = alpha;
-    ctx.drawImage(img, Math.round(x + w / 2 - 12), Math.round(y + h - img.height));
-    if (alpha !== 1) ctx.globalAlpha = 1;
-  }
-  function bubble(x, y) {
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 7, 0, 6.3); ctx.fill();
-    ctx.beginPath(); ctx.arc(x - 6, y + 9, 2.5, 0, 6.3); ctx.fill();
-    txt('?', x, y + 4, 11, '#e8456b', 'center');
-  }
+  /* ---------- วาด (ใช้ตัววาดร่วมใน render.js) ---------- */
+  function msgRoom() { return P && P.state === 'lobby' ? (cfg.startAt ? 'เตรียมตัว…' : 'รอครูกดเริ่มเกม…') : 'ไปกันเลย!'; }
 
   function drawGhosts(dt) {
     var ids = Object.keys(ghosts), shown = 0;
@@ -568,45 +415,37 @@
       if (g.x < camX - 40 || g.x > camX + viewW + 40) continue;
       if (g.a === 4) continue; // เข้าปราสาทแล้ว
       var anim = g.a === 2 ? 'jump' : g.a === 3 ? 'ask' : g.a === 1 ? (Math.floor(gtime / 0.11) % 2 ? 'walk1' : 'walk2') : 'idle';
-      drawPlayerSprite(g.color, g.hat, g.x, g.y, 16, 22, g.f, anim, 0.55);
+      Render.playerSprite(ctx, null, g.color, g.hat, g.x, g.y, 16, 22, g.f, anim, 0.5);
       shown++;
-      if (g.a === 3) bubble(g.x + 8, g.y - 28);
-      if (shown <= 60) txt(g.name || '', g.x + 8, g.y - 8 - (g.a === 3 ? 0 : 0) - 6, 8, 'rgba(255,255,255,0.95)', 'center', 'rgba(20,30,50,0.75)');
-    }
-  }
-
-  function drawParts() {
-    for (var i = 0; i < parts.length; i++) {
-      var p = parts[i];
-      if (p.k === 't') { ctx.globalAlpha = Math.min(1, p.life * 1.6); txt(p.text, p.x, p.y, 11, p.color, 'center', 'rgba(0,0,0,0.55)'); ctx.globalAlpha = 1; }
-      else { ctx.fillStyle = p.color; ctx.fillRect(p.x - 3, p.y - 3, 6, 6); }
+      if (g.a === 3) Render.bubble(ctx, g.x + 8, g.y - 28);
+      if (shown <= 60) Render.label(ctx, g.name || '', g.x + 8, g.y - 12, 8, false);
     }
   }
 
   function render(dt) {
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     var time = gtime;
-    drawBackground();
+    Render.background(ctx, camX, viewW, time);
     ctx.save();
-    ctx.translate(-Math.round(camX), 0);
-    drawRoom();
-    drawTiles(time);
-    drawDoor();
-    drawFlags(time);
-    drawCoins(time);
-    drawEnemies(time);
+    ctx.translate(-Math.round(camX * 2) / 2, 0);
+    Render.room(ctx, camX, msgRoom(), time);
+    Render.tiles(ctx, lv, camX, viewW, time, bumpT);
+    Render.door(ctx, doorAnim);
+    Render.flags(ctx, lv, camX, viewW, time, P.cp, P.finished);
+    Render.coins(ctx, lv, camX, viewW, time);
+    Render.enemies(ctx, lv, camX, viewW, time);
     drawGhosts(dt);
     // ผู้เล่น (ตัวเอง)
     var hidden = P.state === 'done' && P.finished;
     if (!hidden && !(P.invuln > 0 && Math.floor(P.invuln * 12) % 2 === 0)) {
-      drawPlayerSprite(me.color, me.hat, P.x, P.y, P.w, P.h, P.face, P.anim, 1);
+      Render.playerSprite(ctx, lv, me.color, me.hat, P.x, P.y, P.w, P.h, P.face, P.anim, 1);
     }
     if (!hidden) {
-      txt(me.name || 'ฉัน', P.x + P.w / 2, P.y - 14, 9, '#fff6a8', 'center', 'rgba(20,30,50,0.85)');
-      if (P.state === 'ask') bubble(P.x + 8, P.y - 30);
+      Render.label(ctx, me.name || 'ฉัน', P.x + P.w / 2, P.y - 16, 9, true);
+      if (P.state === 'ask') Render.bubble(ctx, P.x + 8, P.y - 32);
     }
-    drawParts();
+    Render.particles(ctx, parts);
     ctx.restore();
   }
 

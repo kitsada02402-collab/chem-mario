@@ -94,6 +94,7 @@
     var left = h('div', 'qleft');
     left.appendChild(h('div', 'qtext', pq.q.q));
     if (pq.q.svg) { var im = h('div', 'qimg'); im.innerHTML = pq.q.svg; left.appendChild(im); }
+    if (pq.q.imgUrl) { var im2 = h('div', 'qimg'); var pic = document.createElement('img'); pic.src = pq.q.imgUrl; pic.alt = ''; im2.appendChild(pic); left.appendChild(im2); }
     var right = h('div', 'qright'); right.id = 'qRight';
     body.appendChild(left); body.appendChild(right);
     card.appendChild(body);
@@ -187,7 +188,7 @@
     var colL = h('div', 'mcol'), colR = h('div', 'mcol');
     var pairs = {};           // leftIndex -> rightIndex
     var sel = null;           // left index ที่เลือกอยู่
-    var COLORS = ['#e8456b', '#2f9e44', '#f08c00', '#1c7ed6'];
+    var COLORS = ['#ff7fa0', '#4fc383', '#ffb04a', '#6aa6ff'];
     var lb = [], rb = [];
     var btn = h('button', 'btn primary big', 'ตรวจคำตอบ ✔');
     btn.disabled = true;

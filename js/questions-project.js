@@ -523,6 +523,7 @@
   window.QPACKS.push({
     id: 'project5',
     title: 'เล่มโครงงานวิทยาศาสตร์ 5 บท',
+    subject: 'การทำโครงงานวิทยาศาสตร์',
     level: 'ม.6',
     sections: [
       { id: 'c1', title: 'บทที่ 1 บทนำ', main: true },
