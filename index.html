@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#7fd0ff">
+<title>เกมผจญภัยห้องทดลอง</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== หน้าแรก ===== -->
+  <section id="scrHome" class="screen center">
+    <div class="hero">
+      <div class="logo" id="homeAvatar"></div>
+      <h1>เกมผจญภัยห้องทดลอง</h1>
+      <p class="sub">วิ่ง กระโดด ชนกล่องคำถาม แล้วแข่งกันทั้งห้อง</p>
+    </div>
+    <div class="card narrow">
+      <label class="lbl" for="inRoom">รหัสห้อง</label>
+      <input id="inRoom" class="in big code" inputmode="numeric" maxlength="6" placeholder="เช่น 4827" autocomplete="off">
+      <button id="btnGoJoin" class="btn primary big full">🚪 เข้าห้อง</button>
+      <div class="divider"></div>
+      <button id="btnTeacher" class="btn ghost full">👩‍🏫 สำหรับครู</button>
+      <p id="modeNote" class="note"></p>
+    </div>
+  </section>
+
+  <!-- ===== นักเรียนกรอกชื่อ ===== -->
+  <section id="scrJoin" class="screen center hidden">
+    <div class="card narrow">
+      <h2>เข้าห้อง <span id="joinCode" class="pill"></span></h2>
+      <div id="joinInfo" class="note"></div>
+      <div class="avatarrow">
+        <div id="joinAvatar" class="avatarbox"></div>
+        <button id="btnReroll" class="btn ghost">🎲 สุ่มตัวละคร</button>
+      </div>
+      <label class="lbl" for="inName">ชื่อเล่น</label>
+      <input id="inName" class="in" maxlength="16" placeholder="ชื่อที่จะแสดงในเกม" autocomplete="off">
+      <div class="two">
+        <div><label class="lbl" for="inCls">ห้อง</label><input id="inCls" class="in" maxlength="8" placeholder="เช่น 6/7" autocomplete="off"></div>
+        <div><label class="lbl" for="inNo">เลขที่</label><input id="inNo" class="in" inputmode="numeric" maxlength="3" placeholder="เช่น 12" autocomplete="off"></div>
+      </div>
+      <p class="note">ใส่ชื่อ ห้อง และเลขที่ให้ถูกต้อง เพื่อให้ครูดูคะแนนของคุณได้</p>
+      <div id="joinErr" class="err hidden"></div>
+      <button id="btnJoin" class="btn primary big full">▶ เข้าร่วม</button>
+      <button id="btnJoinBack" class="btn ghost full">← กลับ</button>
+    </div>
+  </section>
+
+  <!-- ===== ครู: เข้าสู่ระบบ ===== -->
+  <section id="scrTLogin" class="screen center hidden">
+    <div class="card narrow">
+      <h2>👩‍🏫 ครูผู้สอน</h2>
+      <p id="tLoginNote" class="note"></p>
+      <label class="lbl" for="inPass">รหัสผ่านครู</label>
+      <input id="inPass" class="in" type="password" placeholder="รหัสผ่าน" autocomplete="off">
+      <div id="tLoginErr" class="err hidden"></div>
+      <button id="btnTLogin" class="btn primary big full">เข้าสู่ระบบ</button>
+      <button id="btnTLoginBack" class="btn ghost full">← กลับ</button>
+    </div>
+  </section>
+
+  <!-- ===== ครู: สร้างห้อง ===== -->
+  <section id="scrTHome" class="screen scroll hidden">
+    <header class="top">
+      <h2>👩‍🏫 สร้างห้องเกม</h2>
+      <button id="btnTOut" class="btn ghost small">ออก</button>
+    </header>
+    <div class="grid2">
+      <div class="card">
+        <h3>1. เนื้อหา</h3>
+        <label class="lbl" for="inTitle">ชื่อห้อง (ไม่บังคับ)</label>
+        <input id="inTitle" class="in" maxlength="40" placeholder="เช่น ม.6/7 คาบ 3">
+        <label class="lbl">ชุดคำถาม</label>
+        <select id="selPack" class="in"></select>
+        <label class="lbl">เลือกหัวข้อที่จะออกข้อสอบ</label>
+        <div id="secList" class="seclist"></div>
+        <button id="btnPreviewQ" class="btn ghost full">👀 ดูคำถามและเฉลยทั้งหมด / เลือกเป็นรายข้อ</button>
+        <div id="poolInfo" class="note"></div>
+      </div>
+      <div class="card">
+        <h3>2. รูปแบบการเล่น</h3>
+        <div class="cards2" id="modeCards">
+          <label class="rcard"><input type="radio" name="mode" value="together" checked>
+            <span class="ric">🏫</span><b>เล่นรวมกัน</b><small>ทุกคนอยู่ห้องเดียวกัน ครูกดเริ่ม ประตูเปิด ทุกคนออกวิ่งพร้อมกัน เห็นเพื่อนวิ่งในด่าน</small></label>
+          <label class="rcard"><input type="radio" name="mode" value="solo">
+            <span class="ric">🎮</span><b>เล่นแยก</b><small>ต่างคนต่างเล่น เริ่มเมื่อเข้าห้อง ไม่เห็นเพื่อน แต่แข่งอันดับคะแนนร่วมกัน</small></label>
+        </div>
+        <h3>3. ตั้งค่า</h3>
+        <div class="two">
+          <div><label class="lbl" for="inDur">เวลาเล่นรวม (นาที, สูงสุด 30)</label><input id="inDur" class="in" type="number" min="3" max="30" value="20"></div>
+          <div><label class="lbl" for="inAns">เวลาตอบต่อข้อ (วินาที)</label><input id="inAns" class="in" type="number" min="8" max="90" value="20"></div>
+        </div>
+        <div class="two">
+          <div><label class="lbl" for="inLives">จำนวนชีวิต</label><input id="inLives" class="in" type="number" min="1" max="9" value="3"></div>
+          <div><label class="lbl" for="inPen">หักคะแนนเมื่อชีวิตหมด</label><input id="inPen" class="in" type="number" min="0" max="1000" step="10" value="100"></div>
+        </div>
+        <label class="lbl" for="inNq">จำนวนข้อในด่าน <span class="note">(ปล่อยว่าง = คำนวณอัตโนมัติจากเวลา)</span></label>
+        <input id="inNq" class="in" type="number" min="3" max="60" placeholder="อัตโนมัติ">
+        <div id="nqInfo" class="note"></div>
+        <button id="btnCreate" class="btn primary big full">✨ สร้างห้อง</button>
+        <div id="createErr" class="err hidden"></div>
+      </div>
+    </div>
+    <div class="card" style="margin:12px">
+      <h3>ห้องที่สร้างไว้</h3>
+      <div id="roomList" class="roomlist"></div>
+    </div>
+  </section>
+
+  <!-- ===== ครู: แดชบอร์ดห้อง ===== -->
+  <section id="scrTRoom" class="screen scroll hidden">
+    <header class="top">
+      <button id="btnTBack" class="btn ghost small">← ห้องทั้งหมด</button>
+      <h2 id="trTitle">ห้อง</h2>
+      <span id="trStatus" class="pill"></span>
+    </header>
+    <div class="grid3">
+      <div class="card center-t">
+        <div class="lbl">รหัสห้อง</div>
+        <div id="trCode" class="bigcode">----</div>
+        <canvas id="qrCv" width="180" height="180"></canvas>
+        <div id="trLink" class="linkbox"></div>
+        <button id="btnCopy" class="btn ghost small">คัดลอกลิงก์</button>
+        <div id="trSummary" class="note"></div>
+      </div>
+      <div class="card span2">
+        <div class="ctrlrow">
+          <button id="btnStart" class="btn primary big">▶ เริ่มเกม</button>
+          <button id="btnEnd" class="btn danger">■ จบเกม</button>
+          <button id="btnProj" class="btn ghost">🖥 โหมดฉายจอ</button>
+          <button id="btnCsv" class="btn ghost">⬇ CSV</button>
+        </div>
+        <div id="trCount" class="note"></div>
+        <div class="tabs"><button class="tab on" data-tab="rank">อันดับ/ผู้เล่น</button><button class="tab" data-tab="qs">สถิติรายข้อ</button><button class="tab" data-tab="who">รายบุคคล</button></div>
+        <div id="trRace" class="race"></div>
+        <div id="tabRank" class="tabbody"></div>
+        <div id="tabQs" class="tabbody hidden"></div>
+        <div id="tabWho" class="tabbody hidden"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== หน้าเกม ===== -->
+  <section id="scrGame" class="screen game hidden">
+    <div id="stage"><canvas id="cv"></canvas></div>
+
+    <div id="hudLeft" class="hud">
+      <span class="hchip" id="hLives">❤️ 3</span>
+      <span class="hchip" id="hCoins">🪙 0</span>
+      <span class="hchip big" id="hScore">0</span>
+    </div>
+    <div id="hudRace" class="hud">
+      <div class="track" id="raceTrack"><div class="trackline"></div><div class="flagend">🏁</div></div>
+    </div>
+    <div id="hudRight" class="hud">
+      <span class="hchip" id="hTime">⏱ --:--</span>
+      <span class="hchip" id="hRank">อันดับ -</span>
+      <button class="hbtn" id="btnMute" title="เสียง">🔊</button>
+      <button class="hbtn" id="btnFull" title="เต็มจอ">⛶</button>
+    </div>
+    <div id="miniBoard" class="miniboard"></div>
+
+    <div id="ctrlLeft" class="ctrl">
+      <button class="cbtn" id="btnL" aria-label="ซ้าย">◀</button>
+      <button class="cbtn" id="btnR" aria-label="ขวา">▶</button>
+    </div>
+    <div id="ctrlRight" class="ctrl">
+      <button class="cbtn jump" id="btnJ" aria-label="กระโดด">⤒</button>
+    </div>
+
+    <div id="countdown" class="countdown hidden"></div>
+    <div id="toast" class="toast hidden"></div>
+    <div id="waitBanner" class="banner hidden"></div>
+    <div id="rotate" class="rotate"><div class="rot-ic">📱↻</div><div>กรุณาหมุนจอเป็นแนวนอน</div></div>
+  </section>
+
+  <!-- ===== สรุปผล ===== -->
+  <section id="scrResult" class="screen scroll hidden">
+    <div class="card" style="max-width:720px;margin:14px auto">
+      <h2 id="resTitle">🏆 สรุปผล</h2>
+      <div id="resMe" class="resme"></div>
+      <h3>อันดับ</h3>
+      <div id="resRank"></div>
+      <h3>ทบทวนข้อที่ตอบพลาด</h3>
+      <div id="resReview"></div>
+      <button id="btnResHome" class="btn primary big full">กลับหน้าแรก</button>
+    </div>
+  </section>
+
+  <!-- ===== หน้าต่างคำถาม ===== -->
+  <div id="quizOv" class="overlay hidden"><div id="quizCard" class="qcard"></div></div>
+
+  <!-- ===== กล่องข้อความทั่วไป ===== -->
+  <div id="modal" class="overlay hidden"><div class="mcard"><div id="modalBody"></div><div id="modalBtns" class="mbtns"></div></div></div>
+</div>
+
+<script src="js/firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" onerror="void 0"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" onerror="void 0"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" onerror="void 0"></script>
+<script src="js/qrcode.js"></script>
+<script src="js/db.js"></script>
+<script src="js/questions-project.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/level.js"></script>
+<script src="js/quiz.js"></script>
+<script src="js/game.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

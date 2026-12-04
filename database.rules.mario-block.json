@@ -1,0 +1,53 @@
+{
+  "mario": {
+    "roomIndex": {
+      ".read": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()",
+      ".write": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()"
+    },
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()",
+        ".write": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()",
+        "meta": {
+          ".read": "auth != null"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
+            }
+          }
+        },
+        "prof": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()",
+            ".validate": "newData.hasChildren(['name'])"
+          }
+        },
+        "live": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()",
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          }
+        },
+        "pos": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()",
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          }
+        },
+        "answers": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()"
+          }
+        }
+      }
+    }
+  }
+}
