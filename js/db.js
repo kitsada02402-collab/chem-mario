@@ -21,14 +21,17 @@
 
   /* ---------- Firebase จริง ---------- */
   function makeFirebase() {
-    if (!firebase.apps.length) firebase.initializeApp(cfg);
-    var db = firebase.database(), auth = firebase.auth();
+    // ?auth=mem : ใช้บัญชีนิรนามชั่วคราวเฉพาะหน้านี้ (ไม่จำข้ามแท็บ) สำหรับทดสอบหลายผู้เล่นในเบราว์เซอร์เดียว
+    var mem = /[?&]auth=mem(&|$)/.test(location.search);
+    var app = mem ? firebase.initializeApp(cfg, 'mem') : (firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg));
+    var db = app.database(), auth = app.auth();
+    var pre = mem ? auth.setPersistence(firebase.auth.Auth.Persistence.NONE).catch(function () { }) : Promise.resolve();
     // ล็อกอินแบบไม่ระบุตัวตน (เหมือนเกมบันไดงู) กฎฐานข้อมูลใช้ auth.uid ตรวจสิทธิ์
     var ready = new Promise(function (res, rej) {
       var off = auth.onAuthStateChanged(function (u) {
         if (u) { off(); api.uid = u.uid; res(u.uid); }
       });
-      if (!auth.currentUser) auth.signInAnonymously().catch(function (e) { off(); rej(e); });
+      pre.then(function () { if (!auth.currentUser) auth.signInAnonymously().catch(function (e) { off(); rej(e); }); });
     });
     var offset = 0;
     db.ref('.info/serverTimeOffset').on('value', function (s) { offset = s.val() || 0; });
