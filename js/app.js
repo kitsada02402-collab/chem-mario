@@ -25,7 +25,7 @@
     p.questions.forEach(function (q) { q.secTitle = st[q.sec] || q.secTitle || ''; Q_BY_ID[q.id] = q; });
   }
   function registerQbank(qb) {   // สำเนาข้อสอบที่เก็บไว้ในห้อง (ชุดของครู)
-    Object.keys(qb || {}).forEach(function (k) { var q = Bank.normQ(qb[k]); if (q && q.id) Q_BY_ID[q.id] = q; });
+    Object.keys(qb || {}).forEach(function (k) { var q = Bank.normQ(qb[k]); if (q && q.id) { var old = Q_BY_ID[q.id]; if (!q.secTitle && old && old.secTitle) q.secTitle = old.secTitle; Q_BY_ID[q.id] = q; } });
   }
 
   function $(id) { return document.getElementById(id); }
@@ -696,7 +696,7 @@
         status: mode === 'solo' ? 'running' : 'lobby', createdAt: DB.now(), seed: rint(1, 2147483000), startAt: null, endAt: null };
       var pre = Promise.resolve();
       if (meta.custom) {   // ชุดของครู: เก็บสำเนาข้อสอบไว้ในห้อง นักเรียนอ่านจากห้องนี้ (แก้ชุดทีหลังไม่กระทบห้องที่เปิดอยู่)
-        var qb = {}; qids.forEach(function (id) { if (Q_BY_ID[id]) qb[id] = stripQ(Q_BY_ID[id]); });
+        var qb = {}; qids.forEach(function (id) { var q0 = Q_BY_ID[id]; if (q0) { qb[id] = stripQ(q0); if (q0.secTitle) qb[id].secTitle = q0.secTitle; } });
         pre = DB.set('rooms/' + code + '/qbank', qb);
       }
       return pre.then(function () { return DB.set('rooms/' + code + '/meta', meta); }).then(function () {
