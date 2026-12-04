@@ -46,8 +46,15 @@
             ".read": "auth != null && auth.uid === $uid",
             ".write": "auth != null && auth.uid === $uid && root.child('mario/rooms/' + $room + '/meta').exists()"
           }
+        },
+        "qbank": {
+          ".read": "auth != null"
         }
       }
+    },
+    "packs": {
+      ".read": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()",
+      ".write": "auth != null && root.child('config/teacherPass').exists() && root.child('admins/' + auth.uid).val() === root.child('config/teacherPass').val()"
     }
   }
 }

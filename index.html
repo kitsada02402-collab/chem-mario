@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#7fd0ff">
+<meta name="theme-color" content="#b9c4ff">
 <title>เกมผจญภัยห้องทดลอง</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -69,6 +69,7 @@
   <section id="scrTHome" class="screen scroll hidden">
     <header class="top">
       <h2>👩‍🏫 สร้างห้องเกม</h2>
+      <button id="btnBank" class="btn ok small">📚 วิชา / อัปโหลดข้อสอบ</button>
       <button id="btnTOut" class="btn ghost small">ออก</button>
     </header>
     <div class="grid2">
@@ -76,8 +77,10 @@
         <h3>1. เนื้อหา</h3>
         <label class="lbl" for="inTitle">ชื่อห้อง (ไม่บังคับ)</label>
         <input id="inTitle" class="in" maxlength="40" placeholder="เช่น ม.6/7 คาบ 3">
-        <label class="lbl">ชุดคำถาม</label>
+        <label class="lbl">วิชา / ชุดคำถาม</label>
         <select id="selPack" class="in"></select>
+        <div id="packInfo" class="note"></div>
+        <button id="btnBank2" class="btn ghost small">➕ เพิ่มวิชาหรืออัปโหลดข้อสอบใหม่</button>
         <label class="lbl">เลือกหัวข้อที่จะออกข้อสอบ</label>
         <div id="secList" class="seclist"></div>
         <button id="btnPreviewQ" class="btn ghost full">👀 ดูคำถามและเฉลยทั้งหมด / เลือกเป็นรายข้อ</button>
@@ -113,6 +116,71 @@
     </div>
   </section>
 
+  <!-- ===== ครู: วิชาและคลังข้อสอบ ===== -->
+  <section id="scrBank" class="screen scroll hidden">
+    <header class="top">
+      <button id="btnBankBack" class="btn ghost small">← กลับ</button>
+      <h2>📚 วิชาและคลังข้อสอบ</h2>
+      <button id="btnBankNew" class="btn primary small">➕ สร้างวิชา / ชุดข้อสอบใหม่</button>
+    </header>
+    <div id="bankList" class="bankgrid"></div>
+
+    <div id="bankEd" class="card bank-ed hidden">
+      <h3 id="bedTitle" style="margin-top:0">สร้างชุดข้อสอบใหม่</h3>
+      <div class="gridin">
+        <div><label class="lbl" for="bedName">ชื่อชุดข้อสอบ *</label><input id="bedName" class="in" maxlength="60" placeholder="เช่น อัตราการเกิดปฏิกิริยาเคมี"></div>
+        <div><label class="lbl" for="bedSubject">วิชา</label><input id="bedSubject" class="in" list="subjList" maxlength="40" placeholder="เช่น เคมี ว30225"><datalist id="subjList"></datalist></div>
+        <div><label class="lbl" for="bedLevel">ระดับชั้น</label><select id="bedLevel" class="in"><option>ม.4</option><option>ม.5</option><option>ม.6</option><option>ม.ต้น</option><option>อื่น ๆ</option></select></div>
+      </div>
+      <div id="bedModeRow" class="hidden">
+        <label class="lbl">ข้อสอบที่นำเข้า</label>
+        <div class="cards2">
+          <label class="rcard"><input type="radio" name="bedMode" value="append" checked><span class="ric">➕</span><b>เพิ่มต่อท้ายชุดเดิม</b><small>ข้อเดิมยังอยู่ครบ เพิ่มข้อใหม่เข้าไป</small></label>
+          <label class="rcard"><input type="radio" name="bedMode" value="replace"><span class="ric">♻️</span><b>แทนที่ทั้งชุด</b><small>ลบข้อเดิมทั้งหมด ใช้ข้อที่นำเข้าแทน</small></label>
+        </div>
+      </div>
+
+      <h3>นำเข้าข้อสอบ</h3>
+      <div class="tabs" id="impTabs">
+        <button class="tab on" data-imp="file">📄 ไฟล์ CSV / JSON</button>
+        <button class="tab" data-imp="sheet">📋 วางจาก Google Sheets / Excel</button>
+        <button class="tab" data-imp="word">📝 วางข้อสอบจาก Word</button>
+      </div>
+      <div id="impFile" class="imp">
+        <input id="bedFile" type="file" accept=".csv,.tsv,.txt,.json" class="in">
+        <div class="note">ไฟล์ .xlsx ให้เปิดแล้วเลือก ไฟล์ → ดาวน์โหลด/บันทึกเป็น → CSV (UTF-8) ก่อน · หัวคอลัมน์: ประเภท, หัวข้อ, โจทย์, ตัวเลือก1–6, เฉลย, คำอธิบาย, อ้างอิง, ภาพ</div>
+        <button id="btnTpl" class="btn ghost small">⬇ ดาวน์โหลดไฟล์ตัวอย่าง (CSV)</button>
+      </div>
+      <div id="impSheet" class="imp hidden">
+        <textarea id="bedPaste" class="in" placeholder="คัดลอกทั้งตารางจาก Google Sheets หรือ Excel (รวมแถวหัวคอลัมน์) แล้ววางที่นี่"></textarea>
+        <div class="note">ประเภทที่รองรับ: ปรนัย (เฉลย ก/ข/ค/ง หรือ A–D) · จับคู่ (ช่องตัวเลือกเขียน "ซ้าย => ขวา") · เรียงลำดับ (ใส่ตามลำดับที่ถูก) · พิมพ์ตอบ (เฉลยหลายคำตอบคั่นด้วย |)</div>
+        <button id="btnTpl2" class="btn ghost small">⬇ ดาวน์โหลดไฟล์ตัวอย่าง (CSV)</button>
+      </div>
+      <div id="impWord" class="imp hidden">
+        <textarea id="bedWord" class="in" placeholder="วางข้อสอบปรนัยที่คัดลอกจาก Word ตามรูปแบบด้านล่าง"></textarea>
+        <pre>หมวด: อัตราการเกิดปฏิกิริยา
+1. ข้อใดไม่ใช่ปัจจัยที่มีผลต่ออัตราการเกิดปฏิกิริยา
+ก. อุณหภูมิ
+ข. ความเข้มข้น
+ค. สีของภาชนะ
+ง. ตัวเร่งปฏิกิริยา
+เฉลย: ค
+อธิบาย: สีของภาชนะไม่มีผลต่ออัตรา      (ไม่ใส่ก็ได้)
+
+2. ... (ข้อต่อไป)
+
+เฉลย                                      (หรือรวมเฉลยไว้ท้ายไฟล์แทนก็ได้)
+1.ค 2.ข 3.ก</pre>
+      </div>
+      <div class="ctrlrow" style="margin-top:10px">
+        <button id="btnBedCheck" class="btn primary">🔍 ตรวจข้อสอบ</button>
+        <button id="btnBedSave" class="btn ok">💾 บันทึก</button>
+        <button id="btnBedCancel" class="btn ghost">ยกเลิก</button>
+      </div>
+      <div id="bedReport"></div>
+    </div>
+  </section>
+
   <!-- ===== ครู: แดชบอร์ดห้อง ===== -->
   <section id="scrTRoom" class="screen scroll hidden">
     <header class="top">
@@ -137,9 +205,24 @@
           <button id="btnCsv" class="btn ghost">⬇ CSV</button>
         </div>
         <div id="trCount" class="note"></div>
-        <div class="tabs"><button class="tab on" data-tab="rank">อันดับ/ผู้เล่น</button><button class="tab" data-tab="qs">สถิติรายข้อ</button><button class="tab" data-tab="who">รายบุคคล</button></div>
-        <div id="trRace" class="race"></div>
-        <div id="tabRank" class="tabbody"></div>
+        <div class="tabs"><button class="tab on" data-tab="live">🎥 ดูสด</button><button class="tab" data-tab="rank">อันดับ/ผู้เล่น</button><button class="tab" data-tab="qs">สถิติรายข้อ</button><button class="tab" data-tab="who">รายบุคคล</button></div>
+        <div id="trRace" class="race hidden"></div>
+        <div id="tabLive" class="tabbody live">
+          <div class="livebar">
+            <button class="fbtn on" data-follow="leader">👑 ตามผู้นำ</button>
+            <button class="fbtn" data-follow="last">🐢 ตามคนท้ายแถว</button>
+            <select id="liveSel" class="in" aria-label="เลือกนักเรียน"></select>
+            <button id="btnLiveFull" class="btn ghost small">⛶ เต็มจอ / ฉายโปรเจกเตอร์</button>
+          </div>
+          <div id="liveWrap" class="livewrap">
+            <canvas id="liveCv"></canvas>
+            <div id="liveInfo" class="liveinfo glass"></div>
+            <div id="liveBoard" class="liveboard glass"></div>
+            <div id="liveFeed" class="livefeed"></div>
+          </div>
+          <div class="note">ตำแหน่งและท่าทางของตัวละครเป็นข้อมูลจริงจากเครื่องนักเรียน (กดที่ตัวละครหรือจุดบนแถบแผนที่เพื่อเลือกตาม) ส่วนเหรียญและศัตรูแสดงเป็นภาพประกอบ</div>
+        </div>
+        <div id="tabRank" class="tabbody hidden"></div>
         <div id="tabQs" class="tabbody hidden"></div>
         <div id="tabWho" class="tabbody hidden"></div>
       </div>
@@ -175,7 +258,6 @@
     </div>
 
     <div id="countdown" class="countdown hidden"></div>
-    <div id="toast" class="toast hidden"></div>
     <div id="waitBanner" class="banner hidden"></div>
     <div id="rotate" class="rotate"><div class="rot-ic">📱↻</div><div>กรุณาหมุนจอเป็นแนวนอน</div></div>
   </section>
@@ -196,6 +278,8 @@
   <!-- ===== หน้าต่างคำถาม ===== -->
   <div id="quizOv" class="overlay hidden"><div id="quizCard" class="qcard"></div></div>
 
+  <div id="toast" class="toast hidden"></div>
+
   <!-- ===== กล่องข้อความทั่วไป ===== -->
   <div id="modal" class="overlay hidden"><div class="mcard"><div id="modalBody"></div><div id="modalBtns" class="mbtns"></div></div></div>
 </div>
@@ -206,9 +290,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" onerror="void 0"></script>
 <script src="js/qrcode.js"></script>
 <script src="js/db.js"></script>
+<script src="js/bank.js"></script>
 <script src="js/questions-project.js"></script>
 <script src="js/sprites.js"></script>
 <script src="js/level.js"></script>
+<script src="js/render.js"></script>
+<script src="js/spectate.js"></script>
 <script src="js/quiz.js"></script>
 <script src="js/game.js"></script>
 <script src="js/app.js"></script>
