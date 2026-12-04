@@ -1,0 +1,687 @@
+/* ============================================================
+ * ตัวควบคุมแอป: หน้าจอ ห้อง นักเรียน ครู
+ * โครงสร้างข้อมูล (ใต้ mario/ ในฐานข้อมูล)
+ *   (Firebase) ครูใช้รหัสเดียวกับเกมบันไดงู: admins/{uid} = config/teacherPass ตรวจโดยกฎฐานข้อมูล
+ *   (โหมดทดลองในเครื่อง) config/teacherHash  แฮชรหัสผ่านครู
+ *   roomIndex/{code}                         รายการห้องสำหรับหน้าครู
+ *   rooms/{code}/meta                        ตั้งค่าห้อง (โหมด เวลา ข้อสอบ seed สถานะ startAt endAt)
+ *   rooms/{code}/players/{uid}               ข้อมูลผู้เล่นเต็ม (หน้าครูฟังโหนดนี้)
+ *   rooms/{code}/prof/{uid}                  ชื่อ ห้อง สี หมวก (เขียนครั้งเดียว นักเรียนฟังโหนดนี้)
+ *   rooms/{code}/live/{uid}                  "คะแนน,ความคืบหน้า%,เวลาเข้าเส้นชัย" (สั้น ๆ ประหยัดข้อมูล)
+ *   rooms/{code}/pos/{uid}                   ตำแหน่งในด่าน "x,y,ทิศ,ท่า" (โหมดเล่นรวมกัน)
+ *   rooms/{code}/answers/{uid}/{qid}         ผลตอบรายข้อ {c:1|0, ms}
+ * ============================================================ */
+(function () {
+  'use strict';
+  var TEACHER_HASH_PATH = 'config/teacherHash';   // ใช้เฉพาะโหมดทดลองในเครื่อง
+  var PACKS = window.QPACKS || [];
+  var Q_BY_ID = {};
+  PACKS.forEach(function (p) { p.questions.forEach(function (q) { Q_BY_ID[q.id] = q; }); });
+  var TYPE_MULT = { mcq: 1, text: 1.5, match: 2, order: 2 };
+  var SEC_TITLE = {};
+  PACKS.forEach(function (p) { p.sections.forEach(function (s) { SEC_TITLE[s.id] = s.title; }); });
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toArr(v) { return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.keys(v).map(function (k) { return v[k]; }) : []); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function rint(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+  function mmss(ms) { ms = Math.max(0, Math.round(ms / 1000)); return Math.floor(ms / 60) + ':' + ('0' + (ms % 60)).slice(-2); }
+  function show(id) {
+    ['scrHome', 'scrJoin', 'scrTLogin', 'scrTHome', 'scrTRoom', 'scrGame', 'scrResult'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+    document.body.classList.toggle('ingame', id === 'scrGame');
+  }
+  function modal(html, btns) {
+    $('modalBody').innerHTML = html;
+    var b = $('modalBtns'); b.innerHTML = '';
+    (btns || [{ label: 'ตกลง' }]).forEach(function (x) {
+      var el = document.createElement('button'); el.className = 'btn ' + (x.cls || 'ghost'); el.textContent = x.label;
+      el.onclick = function () { $('modal').classList.add('hidden'); x.fn && x.fn(); };
+      b.appendChild(el);
+    });
+    $('modal').classList.remove('hidden');
+  }
+  function toast(msg, ms) {
+    var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add('hidden'); }, ms || 3200);
+  }
+  function sha(str) {
+    if (window.crypto && crypto.subtle && window.TextEncoder) {
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode('mario|' + str)).then(function (b) {
+        return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      });
+    }
+    var h = 5381; for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+    return Promise.resolve('d' + h);
+  }
+  function enterFull() {
+    try {
+      var el = document.documentElement;
+      var p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : null;
+      if (p && p.then) p.then(function () { return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(function () { });
+    } catch (e) { }
+  }
+  function toggleFull() {
+    if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen(); else enterFull();
+  }
+  function ranked(players) {
+    return Object.keys(players || {}).map(function (uid) { var o = Object.assign({}, players[uid]); o.uid = uid; return o; })
+      .sort(function (a, b) {
+        return (b.score || 0) - (a.score || 0) || ((b.fin ? 1 : 0) - (a.fin ? 1 : 0)) || ((a.fin && b.fin) ? a.fin - b.fin : 0) || (b.correct || 0) - (a.correct || 0);
+      });
+  }
+  function liveStr(o) { return (o.score || 0) + ',' + (o.prog || 0) + ',' + (o.fin || 0); }
+  function plainQ(q) { return q ? q.q : '(ข้อที่ถูกลบ)'; }
+
+  /* ============================================================
+   *  หน้าแรก / นักเรียนเข้าห้อง
+   * ============================================================ */
+  var J = { code: null, meta: null, color: null, hat: 0 };
+
+  function rollAvatar() {
+    J.color = Sprites.COLORS[rint(0, Sprites.COLORS.length - 1)];
+    J.hat = rint(0, Sprites.HATS - 1);
+    var box = $('joinAvatar'); box.innerHTML = '';
+    box.appendChild(Sprites.avatarCanvas(J.color, J.hat, 72));
+  }
+  function initHome() {
+    var lg = $('homeAvatar'); lg.innerHTML = '';
+    lg.appendChild(Sprites.avatarCanvas(Sprites.COLORS[rint(0, 9)], rint(1, 6), 84));
+    if (DB.mode === 'local') $('modeNote').textContent = DB.hasConfig
+      ? '⚠ เชื่อมต่อ Firebase ไม่ได้ (ตรวจอินเทอร์เน็ต หรือเครือข่ายโรงเรียนอาจบล็อก gstatic.com) ตอนนี้เป็นโหมดทดลองในเครื่อง เล่นข้ามเครื่องไม่ได้'
+      : '⚠ โหมดทดลองในเครื่อง: ยังไม่ได้ใส่ค่า Firebase ใช้ได้เฉพาะในเบราว์เซอร์นี้ (เปิดหลายแท็บเพื่อลองเล่นได้)';
+    var r = new URLSearchParams(location.search).get('room');
+    if (r) { $('inRoom').value = r; goJoin(); }
+    else if (new URLSearchParams(location.search).has('teacher')) goTeacher();
+    else show('scrHome');
+  }
+
+  function goJoin() {
+    var code = $('inRoom').value.replace(/\D/g, '');
+    if (code.length < 4) { toast('กรุณาใส่รหัสห้อง 4–6 หลัก'); show('scrHome'); return; }
+    DB.get('rooms/' + code + '/meta').then(function (meta) {
+      if (!meta) { toast('ไม่พบห้องรหัส ' + code); show('scrHome'); return; }
+      if (meta.status === 'ended') { toast('ห้องนี้จบเกมแล้ว'); show('scrHome'); return; }
+      J.code = code; J.meta = meta;
+      $('joinCode').textContent = code;
+      $('joinInfo').textContent = (meta.title ? meta.title + ' · ' : '') + (meta.mode === 'solo' ? 'เล่นแยก' : 'เล่นรวมกัน') + ' · ' + meta.nq + ' ข้อ · ' + meta.dur + ' นาที';
+      var prof = {}; try { prof = JSON.parse(localStorage.getItem('mario_profile') || '{}'); } catch (e) { }
+      $('inName').value = prof.name || ''; $('inCls').value = prof.cls || ''; $('inNo').value = prof.no || '';
+      rollAvatar();
+      $('joinErr').classList.add('hidden');
+      show('scrJoin');
+    });
+  }
+
+  function doJoin() {
+    var name = $('inName').value.trim(), cls = $('inCls').value.trim(), no = $('inNo').value.trim();
+    var err = $('joinErr');
+    if (!name) { err.textContent = 'กรุณาใส่ชื่อเล่น'; err.classList.remove('hidden'); return; }
+    if (!cls) { err.textContent = 'กรุณาใส่ห้อง เช่น 6/7'; err.classList.remove('hidden'); return; }
+    err.classList.add('hidden');
+    localStorage.setItem('mario_profile', JSON.stringify({ name: name, cls: cls, no: no }));
+    var code = J.code, key = 'mario_uid_' + code;
+    var uid = DB.uid || localStorage.getItem(key);   // Firebase: ใช้ uid จากการล็อกอินแบบไม่ระบุตัวตน (กฎฐานข้อมูลบังคับ)
+    if (!uid) { uid = 'u' + Math.random().toString(36).slice(2, 10); localStorage.setItem(key, uid); }
+    enterFull();
+    DB.get('rooms/' + code + '/meta').then(function (meta) {
+      if (!meta || meta.status === 'ended') { toast('ห้องนี้จบเกมแล้ว'); show('scrHome'); return; }
+      DB.get('rooms/' + code + '/players/' + uid).then(function (old) {
+        var rec;
+        if (old) {
+          rec = old; rec.name = name; rec.cls = cls; rec.no = no; rec.on = 1;
+          J.color = old.color || J.color; J.hat = old.hat !== undefined ? old.hat : J.hat;
+        } else {
+          rec = { name: name, cls: cls, no: no, color: J.color, hat: J.hat, joinedAt: DB.now(), score: 0, lives: meta.lives, coins: 0, correct: 0, wrong: 0, prog: 0, fin: 0, deaths: 0, cp: -1, st: 'lobby', on: 1 };
+        }
+        if (meta.mode === 'solo' && !rec.t0) rec.t0 = DB.now() + 4000;
+        DB.set('rooms/' + code + '/prof/' + uid, { name: rec.name, cls: rec.cls, color: rec.color, hat: rec.hat });
+        DB.set('rooms/' + code + '/live/' + uid, liveStr(rec));
+        DB.set('rooms/' + code + '/players/' + uid, rec).then(function () {
+          DB.onDisconnect('rooms/' + code + '/players/' + uid + '/on', 0);
+          enterGame(code, uid, rec, meta);
+        });
+      });
+    });
+  }
+
+  /* ============================================================
+   *  เกม (ฝั่งนักเรียน)
+   * ============================================================ */
+  var S = null;   // สถานะเซสชันเกม
+
+  function enterGame(code, uid, rec, meta) {
+    leaveGame(true);
+    S = { code: code, uid: uid, rec: rec, meta: meta, players: {}, unsub: [], results: [], ended: false, shownRes: false, finishShown: false };
+    var base = 'rooms/' + code + '/';
+    show('scrGame');
+    $('hudRace').querySelectorAll('.tdot').forEach(function (e) { e.remove(); });
+    $('waitBanner').classList.add('hidden'); $('countdown').classList.add('hidden');
+
+    // ด่าน + ลำดับคำถามของแต่ละคน
+    var lv = Level.build(meta.seed, meta.nq);
+    var rng = Level.rngFrom(Level.hashStr(uid + '|' + meta.seed));
+    var order = Quiz.shuffle(toArr(meta.qids), rng).slice(0, meta.nq);
+    S.order = order;
+
+    DB.get(base + 'answers/' + uid).then(function (ans) {
+      ans = ans || {};
+      var used = [];
+      order.forEach(function (qid, i) { if (ans[qid]) used.push(i); });
+      var restore = { score: rec.score || 0, lives: rec.lives || meta.lives, coins: rec.coins || 0, correct: rec.correct || 0, wrong: rec.wrong || 0,
+        prog: (rec.prog || 0) / 100, cp: rec.cp !== undefined ? rec.cp : -1, deaths: rec.deaths || 0, finished: !!rec.fin, finishedAt: rec.fin || 0, usedIdx: used };
+      Object.keys(ans).forEach(function (qid) { S.results.push({ qid: qid, ok: !!ans[qid].c }); });
+
+      var together = meta.mode !== 'solo';
+      S.cfg = { startAt: together ? meta.startAt : rec.t0, endAt: together ? meta.endAt : (rec.t0 + meta.dur * 60000), lives: meta.lives, penalty: meta.penalty, share: together };
+
+      Game.start({
+        canvas: $('cv'), cfg: S.cfg, level: lv, me: { uid: uid, name: rec.name, color: rec.color, hat: rec.hat }, restore: restore,
+        hooks: {
+          now: function () { return DB.now(); },
+          onAsk: function (idx) { onAsk(idx); },
+          onStats: function (o) {
+            DB.update(base + 'players/' + uid, { score: o.score, lives: o.lives, coins: o.coins, correct: o.correct, wrong: o.wrong, prog: o.prog, deaths: o.deaths, cp: o.cp, fin: o.fin, st: o.st, on: 1 });
+            var ls = liveStr(o); if (ls !== S.lastLive) { S.lastLive = ls; DB.set(base + 'live/' + uid, ls); }
+          },
+          onPos: function (str) { DB.set(base + 'pos/' + uid, str); },
+          onFinish: function () { onFinish(); },
+          onTimeUp: function () { setTimeout(function () { Quiz.abort(); showResults(); }, 600); },
+          onToast: function (m) { toast(m, 4200); }
+        }
+      });
+
+      // ฟังข้อมูลห้อง
+      S.unsub.push(DB.on(base + 'meta', function (m) {
+        if (!m || !S) return;
+        S.meta = m;
+        if (m.mode !== 'solo') { Game.setCfg({ startAt: m.startAt, endAt: m.endAt }); S.cfg.startAt = m.startAt; S.cfg.endAt = m.endAt; }
+        if (m.status === 'ended' && !S.ended) { S.ended = true; S.resDirty = true; Quiz.abort(); showResults(); }
+      }));
+      // นักเรียนไม่ฟัง players ทั้งก้อน (ข้อมูลเปลี่ยนบ่อย 50 คน × 50 เครื่อง = เปลืองโควตา) ฟังเฉพาะโหนดย่อที่จำเป็น
+      S.unsub.push(DB.onChild(base + 'prof', {
+        added: onProf, changed: onProf,
+        removed: function (k) { delete S.players[k]; Game.removeGhost(k); S.resDirty = true; }
+      }));
+      S.unsub.push(DB.onChild(base + 'live', { added: onLive, changed: onLive, removed: function () { } }));
+      if (rec.fin) { S.finishShown = true; setTimeout(showResults, 400); }   // รีเฟรชหลังเข้าเส้นชัยแล้ว
+      if (together) {
+        S.unsub.push(DB.onChild(base + 'pos', {
+          added: function (k, v) { Game.moveGhost(k, v); },
+          changed: function (k, v) { Game.moveGhost(k, v); },
+          removed: function (k) { Game.removeGhost(k); }
+        }));
+      }
+      S.tick = setInterval(hudTick, 200);
+      S.race = setInterval(raceTick, 600);
+      hudTick(); raceTick();
+    });
+  }
+
+  function pl(k) { return S.players[k] || (S.players[k] = { score: 0, prog: 0, fin: 0 }); }
+  function onProf(k, v) {
+    if (!S || !v) return;
+    var p = pl(k); p.name = v.name; p.cls = v.cls; p.color = v.color; p.hat = v.hat;
+    if (k !== S.uid && S.cfg && S.cfg.share) Game.setGhost(k, { name: v.name, color: v.color, hat: v.hat });
+    S.resDirty = true;
+  }
+  function onLive(k, v) {
+    if (!S) return;
+    var a = String(v || '').split(','), p = pl(k);
+    p.score = +a[0] || 0; p.prog = +a[1] || 0; p.fin = +a[2] || 0;
+    S.resDirty = true;
+  }
+  function syncMe(st) {   // ใช้คะแนนสดของตัวเองแทนค่าที่รอส่งขึ้นฐานข้อมูล
+    var p = S.players[S.uid]; if (!p || !st) return;
+    p.score = st.score; p.prog = Math.round(st.maxProg * 1000) / 10; if (st.finished) p.fin = p.fin || 1;
+  }
+
+  function onAsk(idx) {
+    ['left', 'right', 'jump'].forEach(function (k) { Game.setKey(k, false); });
+    ['btnL', 'btnR', 'btnJ'].forEach(function (id) { $(id).classList.remove('on'); });
+    var qid = S.order[idx], q = Q_BY_ID[qid];
+    if (!q) { Game.endAsk(); return; }
+    var pq = Quiz.prepare(q, Math.random);
+    var secs = clamp(Math.round(S.meta.ans * (TYPE_MULT[q.type] || 1)), 8, 150);
+    Quiz.show(pq, {
+      seconds: secs,
+      onAnswer: function (res) {
+        var out = Game.applyAnswer(res);
+        S.results.push({ qid: qid, ok: res.correct });
+        DB.set('rooms/' + S.code + '/answers/' + S.uid + '/' + qid, { c: res.correct ? 1 : 0, ms: res.ms, to: res.timedOut ? 1 : 0 });
+        return out;
+      },
+      onClose: function () { Game.endAsk(); }
+    });
+  }
+
+  function onFinish() {
+    if (S.finishShown) return; S.finishShown = true;
+    var st = Game.getState();
+    var b = $('waitBanner');
+    b.innerHTML = '🏁 ถึงเส้นชัยแล้ว!<small>คะแนนของคุณ ' + st.score + ' · กำลังไปหน้าอันดับ</small>';
+    b.classList.remove('hidden');
+    setTimeout(function () { b.classList.add('hidden'); showResults(); }, 3800);
+  }
+
+  function hudTick() {
+    if (!S) return;
+    var st = Game.getState(); if (!st) return;
+    syncMe(st);
+    var now = DB.now(), m = S.meta, cfg = S.cfg;
+    $('hLives').textContent = '❤️ ' + st.lives;
+    $('hCoins').textContent = '🪙 ' + st.coins;
+    $('hScore').textContent = st.score;
+    // เวลา
+    if (cfg.endAt && cfg.startAt && now >= cfg.startAt) $('hTime').textContent = '⏱ ' + mmss(cfg.endAt - now);
+    else $('hTime').textContent = '⏱ ' + m.dur + ':00';
+    // อันดับ
+    var rk = ranked(S.players).filter(function (p) { return p.name; }), pos = 0;
+    rk.forEach(function (p, i) { if (p.uid === S.uid) pos = i + 1; });
+    $('hRank').textContent = 'อันดับ ' + (pos || '-') + '/' + rk.length;
+    var mb = '';
+    rk.slice(0, 3).forEach(function (p, i) { mb += '<div class="' + (p.uid === S.uid ? 'me' : '') + '"><span>' + (i + 1) + '. ' + esc(p.name) + '</span><b>' + (p.score || 0) + '</b></div>'; });
+    if (pos > 3) mb += '<div class="me"><span>' + pos + '. ' + esc(S.rec.name) + '</span><b>' + st.score + '</b></div>';
+    $('miniBoard').innerHTML = mb;
+    // นับถอยหลัง / แบนเนอร์รอ
+    var cd = $('countdown'), wb = $('waitBanner');
+    if (cfg.startAt && now < cfg.startAt) {
+      var sec = Math.ceil((cfg.startAt - now) / 1000);
+      wb.classList.add('hidden');
+      if (sec <= 5) setCount(String(sec)); else cd.classList.add('hidden');
+    } else if (cfg.startAt && now - cfg.startAt < 1300) setCount('ไป!');
+    else cd.classList.add('hidden');
+    if (!cfg.startAt && st.state === 'lobby') {
+      var n = Object.keys(S.players).length;
+      wb.innerHTML = '🏫 ห้องเรียนเตรียมพร้อม<small>รอครูกดเริ่มเกม · มี ' + n + ' คนอยู่ในห้อง · เดินเล่นรอได้เลย</small>';
+      wb.classList.remove('hidden');
+    } else if (!S.finishShown) wb.classList.add('hidden');
+    if (S.shownRes && S.resDirty) { S.resDirty = false; renderResults(); }
+  }
+  function setCount(t) {
+    var cd = $('countdown');
+    if (cd.dataset.t !== t || cd.classList.contains('hidden')) {
+      cd.dataset.t = t; cd.textContent = t; cd.classList.remove('hidden', 'pop'); void cd.offsetWidth; cd.classList.add('pop');
+      if (t !== 'ไป!') Game.sfx('bump');
+    }
+  }
+  function raceTick() {
+    if (!S) return;
+    var tr = $('raceTrack'), ps = S.players, ids = Object.keys(ps);
+    var have = {};
+    tr.querySelectorAll('.tdot').forEach(function (e) { have[e.dataset.u] = e; });
+    ids.forEach(function (uid) {
+      var p = ps[uid], el = have[uid];
+      if (!el) { el = document.createElement('div'); el.className = 'tdot' + (uid === S.uid ? ' me' : ''); el.dataset.u = uid; tr.appendChild(el); }
+      el.style.background = p.color || '#999';
+      el.style.left = (clamp(uid === S.uid ? (Game.getState().maxProg * 100) : (p.prog || 0), 0, 100) * 0.93 + 2) + '%';
+      delete have[uid];
+    });
+    Object.keys(have).forEach(function (u) { have[u].remove(); });
+  }
+
+  function showResults() {
+    if (!S) return;
+    S.shownRes = true;
+    show('scrResult');
+    renderResults();
+  }
+  function renderResults() {
+    if (!S) return;
+    syncMe(Game.getState());
+    var rk = ranked(S.players).filter(function (p) { return p.name; }), pos = 0, me = null;
+    rk.forEach(function (p, i) { if (p.uid === S.uid) { pos = i + 1; me = p; } });
+    var st = Game.getState() || {};
+    me = me || {};
+    var live = !S.ended;
+    $('resTitle').textContent = live ? '🏁 อันดับตอนนี้ (อัปเดตสด)' : '🏆 สรุปผลการแข่งขัน';
+    $('resMe').innerHTML = '<b>' + esc(S.rec.name) + '</b> อันดับ <b>' + (pos || '-') + '</b> จาก ' + rk.length + ' คน · คะแนน <b>' + (st.score != null ? st.score : (me.score || 0)) + '</b><br>' +
+      '<small>ตอบถูก ' + (st.correct != null ? st.correct : (me.correct || 0)) + ' · พลาด ' + (st.wrong != null ? st.wrong : (me.wrong || 0)) + ' · เหรียญ ' + (st.coins != null ? st.coins : (me.coins || 0)) + ' · ไปได้ ' + Math.round(((st.maxProg != null ? st.maxProg * 100 : me.prog) || 0)) + '% ของด่าน' + (st.finished ? ' · ถึงเส้นชัย 🏁' : '') + '</small>';
+    var html = '';
+    rk.slice(0, 15).forEach(function (p, i) {
+      html += '<div class="rrow' + (p.uid === S.uid ? ' me' : '') + '"><span class="rk">' + (i < 3 ? ['🥇', '🥈', '🥉'][i] : (i + 1)) + '</span><span class="dot" style="background:' + esc(p.color) + '"></span><span class="nm">' + esc(p.name) + ' <small style="color:#6b7794">' + esc(p.cls || '') + '</small></span><b>' + (p.score || 0) + '</b></div>';
+    });
+    if (pos > 15) html += '<div class="rrow me"><span class="rk">' + pos + '</span><span class="nm">' + esc(S.rec.name) + '</span><b>' + (me.score || 0) + '</b></div>';
+    $('resRank').innerHTML = html;
+    var rev = '';
+    S.results.filter(function (r) { return !r.ok; }).forEach(function (r) {
+      var q = Q_BY_ID[r.qid]; if (!q) return;
+      rev += '<div class="rev"><b>' + esc(q.q) + '</b><div class="note">คำตอบที่ถูก: ' + esc(Quiz.answerText({ q: q })).replace(/\n/g, '<br>') + '</div><div class="note">' + esc(q.exp || '') + '</div></div>';
+    });
+    $('resReview').innerHTML = rev || '<div class="note">ยังไม่มีข้อที่ตอบพลาด 🎉</div>';
+  }
+
+  function leaveGame(silent) {
+    if (S) {
+      S.unsub.forEach(function (u) { try { u(); } catch (e) { } });
+      clearInterval(S.tick); clearInterval(S.race);
+      try { DB.update('rooms/' + S.code + '/players/' + S.uid, { on: 0 }); } catch (e) { }
+    }
+    Game.stop(); Quiz.abort();
+    S = null;
+    if (!silent) { try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { } history.replaceState(null, '', location.pathname); show('scrHome'); }
+  }
+
+  /* ============================================================
+   *  ปุ่มควบคุมบนจอสัมผัส
+   * ============================================================ */
+  function bindBtn(el, key) {
+    function on(e) { e.preventDefault(); try { el.releasePointerCapture(e.pointerId); } catch (x) { } Game.setKey(key, true); el.classList.add('on'); }
+    function off(e) { e.preventDefault(); Game.setKey(key, false); el.classList.remove('on'); }
+    el.addEventListener('pointerdown', on);
+    el.addEventListener('pointerenter', function (e) { if (e.buttons > 0 || e.pressure > 0) on(e); });
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  /* ============================================================
+   *  ครู
+   * ============================================================ */
+  function goTeacher() {
+    $('inPass').value = ''; $('tLoginErr').classList.add('hidden');
+    if (DB.mode === 'firebase') {
+      DB.isTeacher().then(function (ok) {
+        if (ok) { openTHome(); return; }
+        $('tLoginNote').textContent = 'ใส่รหัสครู (รหัสเดียวกับเกมบันไดงู) เพื่อสร้างและจัดการห้อง';
+        $('btnTLogin').textContent = 'เข้าสู่ระบบ';
+        show('scrTLogin');
+      });
+      return;
+    }
+    if (sessionStorage.getItem('mario_t') === '1') { openTHome(); return; }
+    DB.get(TEACHER_HASH_PATH).then(function (h) {
+      $('tLoginNote').textContent = h ? 'ใส่รหัสผ่านครูเพื่อสร้างและจัดการห้อง' : 'ยังไม่มีรหัสผ่านครู — ตั้งรหัสผ่านใหม่ด้านล่าง (จะถูกบันทึกในฐานข้อมูล)';
+      $('btnTLogin').textContent = h ? 'เข้าสู่ระบบ' : 'ตั้งรหัสผ่านและเข้าสู่ระบบ';
+      show('scrTLogin');
+    });
+  }
+  function doTLogin() {
+    var pw = $('inPass').value.trim(), err = $('tLoginErr');
+    if (DB.mode === 'firebase') {
+      if (!pw) { err.textContent = 'กรุณาใส่รหัสครู'; err.classList.remove('hidden'); return; }
+      $('btnTLogin').disabled = true;
+      DB.claimAdmin(pw).then(function (ok) { return ok ? DB.isTeacher() : false; }).then(function (ok) {
+        $('btnTLogin').disabled = false;
+        if (ok) openTHome(); else { err.textContent = 'รหัสครูไม่ถูกต้อง'; err.classList.remove('hidden'); }
+      });
+      return;
+    }
+    if (!pw || pw.length < 4) { err.textContent = 'รหัสผ่านอย่างน้อย 4 ตัวอักษร'; err.classList.remove('hidden'); return; }
+    Promise.all([sha(pw), DB.get(TEACHER_HASH_PATH)]).then(function (r) {
+      var hash = r[0], cur = r[1];
+      if (!cur) { DB.set(TEACHER_HASH_PATH, hash).then(function () { sessionStorage.setItem('mario_t', '1'); openTHome(); }); }
+      else if (cur === hash) { sessionStorage.setItem('mario_t', '1'); openTHome(); }
+      else { err.textContent = 'รหัสผ่านไม่ถูกต้อง'; err.classList.remove('hidden'); }
+    });
+  }
+
+  /* ----- สร้างห้อง ----- */
+  var TH = { pack: null, excluded: {}, unsub: null };
+
+  function loadExcluded(pid) { try { return JSON.parse(localStorage.getItem('mario_ex_' + pid) || '{}'); } catch (e) { return {}; } }
+  function saveExcluded() { localStorage.setItem('mario_ex_' + TH.pack.id, JSON.stringify(TH.excluded)); }
+
+  function openTHome() {
+    show('scrTHome');
+    var sel = $('selPack'); sel.innerHTML = '';
+    PACKS.forEach(function (p, i) { var o = document.createElement('option'); o.value = i; o.textContent = p.title + ' (' + p.level + ')'; sel.appendChild(o); });
+    setPack(0);
+    if (TH.unsub) TH.unsub();
+    TH.unsub = DB.on('roomIndex', renderRoomList);
+  }
+  function setPack(i) {
+    TH.pack = PACKS[i]; TH.excluded = loadExcluded(TH.pack.id);
+    var box = $('secList'); box.innerHTML = '';
+    TH.pack.sections.forEach(function (s) {
+      var n = TH.pack.questions.filter(function (q) { return q.sec === s.id; }).length;
+      var l = document.createElement('label');
+      l.innerHTML = '<input type="checkbox" value="' + s.id + '"' + (s.main ? ' checked' : '') + '><span>' + esc(s.title) + '</span><span class="cnt">' + n + ' ข้อ</span>';
+      l.querySelector('input').onchange = refreshPool;
+      box.appendChild(l);
+    });
+    refreshPool();
+  }
+  function selectedQids() {
+    var secs = {}; $('secList').querySelectorAll('input:checked').forEach(function (c) { secs[c.value] = 1; });
+    return TH.pack.questions.filter(function (q) { return secs[q.sec] && !TH.excluded[q.id]; }).map(function (q) { return q.id; });
+  }
+  function autoNq(pool) {
+    var dur = clamp(+$('inDur').value || 20, 3, 30), ans = clamp(+$('inAns').value || 20, 8, 90);
+    return clamp(Math.round(dur * 60 * 0.7 / (ans * 0.5 + 22)), 5, Math.max(5, pool));
+  }
+  function refreshPool() {
+    var pool = selectedQids().length;
+    $('poolInfo').textContent = 'ข้อที่พร้อมใช้ ' + pool + ' ข้อ' + (Object.keys(TH.excluded).length ? ' (ยกเว้นที่ครูเลือกไว้ ' + Object.keys(TH.excluded).length + ' ข้อ)' : '');
+    var manual = +$('inNq').value, n = manual ? Math.min(manual, pool) : Math.min(autoNq(pool), pool);
+    var dur = clamp(+$('inDur').value || 20, 3, 30);
+    $('nqInfo').textContent = pool < 3 ? '⚠ เลือกหัวข้อให้มีคำถามอย่างน้อย 3 ข้อ' : 'ด่านจะมีกล่องคำถาม ' + n + ' กล่อง (นักเรียนแต่ละคนได้ข้อเรียงต่างกัน) · ผู้เล่นที่เล่นคล่องใช้เวลาราว ' + Math.max(3, Math.round(n * (clamp(+$('inAns').value || 20, 8, 90) * 0.5 + 22) / 60)) + ' นาที จากเวลาที่ตั้ง ' + dur + ' นาที' + (manual && manual > pool ? ' (ลดให้เท่าจำนวนข้อที่มี)' : '');
+  }
+
+  function previewQuestions() {
+    var pack = TH.pack, html = '<h3 style="margin-top:0">คำถามและเฉลย — ' + esc(pack.title) + '</h3><div class="note">ติ๊กออกเพื่อไม่ใช้ข้อนั้น (บันทึกในเบราว์เซอร์นี้) · เฉลยทั้งหมดควรให้ครูตรวจก่อนใช้งานจริง</div>';
+    var tl = { mcq: 'ปรนัย', match: 'จับคู่', order: 'เรียงลำดับ', text: 'พิมพ์ตอบ' };
+    pack.sections.forEach(function (s) {
+      html += '<h3>' + esc(s.title) + '</h3>';
+      pack.questions.filter(function (q) { return q.sec === s.id; }).forEach(function (q) {
+        html += '<div class="qprev"><label><input type="checkbox" data-q="' + q.id + '"' + (TH.excluded[q.id] ? '' : ' checked') + '><span><span class="badge y">' + tl[q.type] + '</span> <span class="qt">' + esc(q.q) + '</span></span></label>' +
+          (q.svg ? q.svg : '') + '<div class="qa">เฉลย: ' + esc(Quiz.answerText({ q: q })) + '</div><div class="note">' + esc(q.exp || '') + (q.ref ? ' [เล่ม ' + esc(q.ref) + ']' : '') + '</div></div>';
+      });
+    });
+    modal('<div style="max-height:70vh;overflow:auto">' + html + '</div>', [{ label: 'บันทึก', cls: 'primary', fn: function () {
+      var ex = {}; $('modalBody').querySelectorAll('input[data-q]').forEach(function (c) { if (!c.checked) ex[c.dataset.q] = 1; });
+      TH.excluded = ex; saveExcluded(); refreshPool();
+    } }, { label: 'ปิด' }]);
+    $('modal').querySelector('.mcard').style.width = 'min(760px,100%)';
+  }
+
+  function createRoom() {
+    var err = $('createErr'); err.classList.add('hidden');
+    var qids = selectedQids();
+    if (qids.length < 3) { err.textContent = 'ต้องมีคำถามอย่างน้อย 3 ข้อ'; err.classList.remove('hidden'); return; }
+    var dur = clamp(+$('inDur').value || 20, 3, 30), ans = clamp(+$('inAns').value || 20, 8, 90);
+    var lives = clamp(+$('inLives').value || 3, 1, 9), pen = clamp(+$('inPen').value || 0, 0, 1000);
+    var manual = +$('inNq').value, nq = clamp(manual || autoNq(qids.length), 3, qids.length);
+    var mode = document.querySelector('input[name=mode]:checked').value;
+    function tryCode(n) {
+      var code = String(rint(1000, 9999));
+      return DB.get('rooms/' + code + '/meta').then(function (m) { return (m && n < 20) ? tryCode(n + 1) : code; });
+    }
+    tryCode(0).then(function (code) {
+      var meta = { title: $('inTitle').value.trim(), pack: TH.pack.id, qids: qids, nq: nq, mode: mode, dur: dur, ans: ans, lives: lives, penalty: pen,
+        status: mode === 'solo' ? 'running' : 'lobby', createdAt: DB.now(), seed: rint(1, 2147483000), startAt: null, endAt: null };
+      return DB.set('rooms/' + code + '/meta', meta).then(function () {
+        return DB.set('roomIndex/' + code, { title: meta.title, createdAt: meta.createdAt, mode: mode, status: meta.status, nq: nq });
+      }).then(function () { openTRoom(code); });
+    });
+  }
+
+  function renderRoomList(idx) {
+    var box = $('roomList'); box.innerHTML = '';
+    var codes = Object.keys(idx || {}).sort(function (a, b) { return (idx[b].createdAt || 0) - (idx[a].createdAt || 0); });
+    if (!codes.length) { box.innerHTML = '<div class="note">ยังไม่มีห้อง</div>'; return; }
+    codes.slice(0, 12).forEach(function (c) {
+      var r = idx[c], row = document.createElement('div'); row.className = 'roomrow';
+      var d = new Date(r.createdAt || 0);
+      row.innerHTML = '<b>' + c + '</b><span class="meta">' + esc(r.title || '(ไม่มีชื่อ)') + ' · ' + (r.mode === 'solo' ? 'เล่นแยก' : 'เล่นรวม') + ' · ' + r.nq + ' ข้อ · ' + d.toLocaleDateString('th-TH') + ' ' + d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+      var b1 = document.createElement('button'); b1.className = 'btn primary small'; b1.textContent = 'เปิด'; b1.onclick = function () { openTRoom(c); };
+      var b2 = document.createElement('button'); b2.className = 'btn danger small'; b2.textContent = 'ลบ';
+      b2.onclick = function () {
+        modal('ลบห้อง <b>' + c + '</b> และข้อมูลผู้เล่นทั้งหมดของห้องนี้? (ย้อนกลับไม่ได้)', [{ label: 'ยกเลิก' }, { label: 'ลบ', cls: 'danger', fn: function () { DB.remove('rooms/' + c); DB.remove('roomIndex/' + c); } }]);
+      };
+      row.appendChild(b1); row.appendChild(b2); box.appendChild(row);
+    });
+  }
+
+  /* ----- แดชบอร์ดห้อง ----- */
+  var TR = null;
+
+  function openTRoom(code) {
+    closeTRoom();
+    TR = { code: code, meta: null, players: {}, answers: {}, unsub: [], tab: 'rank', dirty: true };
+    show('scrTRoom');
+    var base = 'rooms/' + code + '/';
+    $('trCode').textContent = code;
+    var link = location.origin + location.pathname + '?room=' + code;
+    if (location.protocol === 'file:') link = location.href.split('?')[0] + '?room=' + code;
+    $('trLink').textContent = link; TR.link = link;
+    drawQR(link);
+    TR.unsub.push(DB.on(base + 'meta', function (m) { TR.meta = m; TR.dirty = true; }));
+    TR.unsub.push(DB.onChild(base + 'players', {
+      added: function (k, v) { TR.players[k] = v; TR.dirty = true; }, changed: function (k, v) { TR.players[k] = v; TR.dirty = true; },
+      removed: function (k) { delete TR.players[k]; TR.dirty = true; }
+    }));
+    TR.unsub.push(DB.onChild(base + 'answers', {
+      added: function (k, v) { TR.answers[k] = v; TR.dirty = true; }, changed: function (k, v) { TR.answers[k] = v; TR.dirty = true; },
+      removed: function (k) { delete TR.answers[k]; TR.dirty = true; }
+    }));
+    TR.timer = setInterval(function () { if (TR && TR.dirty) { TR.dirty = false; renderTRoom(); } }, 700);
+  }
+  function closeTRoom() {
+    if (!TR) return;
+    TR.unsub.forEach(function (u) { try { u(); } catch (e) { } }); clearInterval(TR.timer); TR = null;
+    $('scrTRoom').classList.remove('proj');
+  }
+  function drawQR(text) {
+    var cv = $('qrCv'), ctx = cv.getContext('2d');
+    try {
+      var qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+      var n = qr.getModuleCount(), cell = Math.floor(cv.width / (n + 2));
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      var off = Math.floor((cv.width - cell * n) / 2);
+      ctx.fillStyle = '#111';
+      for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+    } catch (e) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#c00'; ctx.fillText('สร้าง QR ไม่ได้', 40, 90); }
+  }
+
+  function renderTRoom() {
+    var m = TR.meta; if (!m) return;
+    $('trTitle').textContent = 'ห้อง ' + TR.code + (m.title ? ' · ' + m.title : '');
+    var stTxt = { lobby: 'รอเริ่ม', running: 'กำลังเล่น', ended: 'จบแล้ว' }[m.status] || m.status;
+    $('trStatus').textContent = stTxt;
+    $('trSummary').innerHTML = (m.mode === 'solo' ? 'เล่นแยก' : 'เล่นรวมกัน') + ' · ' + m.nq + ' ข้อ · ' + m.dur + ' นาที · ตอบข้อละ ' + m.ans + ' วิ · ชีวิต ' + m.lives + ' · หักเมื่อชีวิตหมด ' + m.penalty;
+    $('btnStart').classList.toggle('hidden', !(m.mode !== 'solo' && m.status === 'lobby'));
+    $('btnEnd').classList.toggle('hidden', m.status === 'ended');
+    var rk = ranked(TR.players), online = rk.filter(function (p) { return p.on; }).length;
+    $('trCount').textContent = 'ผู้เล่นทั้งหมด ' + rk.length + ' คน · ออนไลน์ ' + online + ' คน' + (m.status === 'running' && m.endAt ? ' · เหลือเวลา ' + mmss(m.endAt - DB.now()) : '');
+
+    // แทร็กแข่ง
+    var rc = '<div class="lane"></div><div class="goal">🏁</div>';
+    rk.slice(0, 80).forEach(function (p) {
+      rc += '<div class="rdot" title="' + esc(p.name) + '" style="background:' + esc(p.color || '#999') + ';left:calc(10px + (100% - 44px) * ' + clamp((p.prog || 0) / 100, 0, 1) + ');top:calc(50% + ' + ((Level.hashStr(p.uid) % 3) - 1) * 7 + 'px)"></div>';
+    });
+    $('trRace').innerHTML = rc;
+
+    if (TR.tab === 'rank') {
+      var t = '<table class="tb"><tr><th>#</th><th>ผู้เล่น</th><th>ห้อง/เลขที่</th><th>คะแนน</th><th>ความคืบหน้า</th><th>ชีวิต</th><th>✓</th><th>✗</th><th></th></tr>';
+      rk.forEach(function (p, i) {
+        t += '<tr><td>' + (i + 1) + '</td><td><span class="dot" style="background:' + esc(p.color) + '"></span>' + esc(p.name) + '</td><td>' + esc(p.cls || '') + (p.no ? ' / ' + esc(p.no) : '') + '</td><td><b>' + (p.score || 0) + '</b></td>' +
+          '<td><div class="bar"><i style="width:' + clamp(p.prog || 0, 0, 100) + '%"></i></div></td><td>' + (p.lives != null ? p.lives : '') + '</td><td>' + (p.correct || 0) + '</td><td>' + (p.wrong || 0) + '</td>' +
+          '<td>' + (p.fin ? '<span class="badge g">เข้าเส้นชัย</span>' : (p.on ? '<span class="badge g">ออนไลน์</span>' : '<span class="badge y">ออฟไลน์</span>')) + '</td></tr>';
+      });
+      $('tabRank').innerHTML = t + '</table>' + (rk.length ? '' : '<div class="note">ยังไม่มีนักเรียนเข้าห้อง — ให้สแกน QR หรือใส่รหัสห้อง</div>');
+    } else if (TR.tab === 'qs') renderQStats();
+    else renderWho();
+  }
+
+  function aggregate() {
+    var per = {};   // qid -> {n, ok}
+    Object.keys(TR.answers).forEach(function (uid) {
+      var a = TR.answers[uid] || {};
+      Object.keys(a).forEach(function (qid) { var o = per[qid] || (per[qid] = { n: 0, ok: 0 }); o.n++; if (a[qid].c) o.ok++; });
+    });
+    return per;
+  }
+  function renderQStats() {
+    var per = aggregate(), rows = Object.keys(per).map(function (qid) { return { qid: qid, n: per[qid].n, ok: per[qid].ok, p: per[qid].ok / per[qid].n }; })
+      .sort(function (a, b) { return a.p - b.p || b.n - a.n; });
+    var t = '<div class="note">เรียงจากข้อที่ตอบถูกน้อยที่สุด (ควรทบทวนก่อน)</div><table class="tb"><tr><th>ข้อ</th><th>หัวข้อ</th><th>ตอบแล้ว</th><th>ถูก</th><th></th></tr>';
+    rows.forEach(function (r) {
+      var q = Q_BY_ID[r.qid], pct = Math.round(r.p * 100);
+      t += '<tr><td>' + esc(plainQ(q)).slice(0, 90) + '</td><td>' + esc(q ? (SEC_TITLE[q.sec] || q.sec) : '') + '</td><td>' + r.n + '</td><td><span class="badge ' + (pct < 50 ? 'r' : pct < 75 ? 'y' : 'g') + '">' + pct + '%</span></td><td><div class="bar"><i style="width:' + pct + '%"></i></div></td></tr>';
+    });
+    $('tabQs').innerHTML = t + '</table>' + (rows.length ? '' : '<div class="note">ยังไม่มีข้อมูลการตอบ</div>');
+  }
+  function renderWho() {
+    var rk = ranked(TR.players), t = '';
+    rk.forEach(function (p) {
+      var a = TR.answers[p.uid] || {}, wrong = Object.keys(a).filter(function (q) { return !a[q].c; });
+      t += '<details class="qprev"><summary><span class="dot" style="background:' + esc(p.color) + '"></span><b>' + esc(p.name) + '</b> ' + esc(p.cls || '') + (p.no ? '/' + esc(p.no) : '') + ' — ตอบ ' + Object.keys(a).length + ' ข้อ ผิด ' + wrong.length + ' ข้อ</summary>';
+      wrong.forEach(function (qid) { var q = Q_BY_ID[qid]; t += '<div class="note">✗ ' + esc(plainQ(q)) + '<br>→ ' + esc(q ? Quiz.answerText({ q: q }) : '').replace(/\n/g, ' | ') + '</div>'; });
+      t += '</details>';
+    });
+    $('tabWho').innerHTML = t || '<div class="note">ยังไม่มีผู้เล่น</div>';
+  }
+
+  function startGameTeacher() {
+    var m = TR.meta, now = DB.now();
+    var startAt = now + 6000, endAt = startAt + m.dur * 60000;
+    DB.update('rooms/' + TR.code + '/meta', { status: 'running', startAt: startAt, endAt: endAt });
+    DB.update('roomIndex/' + TR.code, { status: 'running' });
+  }
+  function endGameTeacher() {
+    modal('จบเกมของห้องนี้ตอนนี้? นักเรียนทุกคนจะเห็นหน้าสรุปผลทันที', [{ label: 'ยกเลิก' }, { label: 'จบเกม', cls: 'danger', fn: function () {
+      DB.update('rooms/' + TR.code + '/meta', { status: 'ended', endedAt: DB.now() });
+      DB.update('roomIndex/' + TR.code, { status: 'ended' });
+    } }]);
+  }
+  function exportCsv() {
+    var rk = ranked(TR.players);
+    function c(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+    var lines = [['อันดับ', 'ชื่อ', 'ห้อง', 'เลขที่', 'คะแนน', 'ตอบถูก', 'ตอบผิด', 'เหรียญ', 'ความคืบหน้า%', 'เข้าเส้นชัย'].join(',')];
+    rk.forEach(function (p, i) { lines.push([i + 1, p.name, p.cls, p.no, p.score || 0, p.correct || 0, p.wrong || 0, p.coins || 0, p.prog || 0, p.fin ? 'ใช่' : ''].map(c).join(',')); });
+    lines.push(''); lines.push(['ชื่อ', 'ห้อง', 'เลขที่', 'รหัสข้อ', 'ผล', 'เวลาที่ใช้(วินาที)', 'โจทย์'].join(','));
+    rk.forEach(function (p) {
+      var a = TR.answers[p.uid] || {};
+      Object.keys(a).forEach(function (qid) { lines.push([p.name, p.cls, p.no, qid, a[qid].c ? 'ถูก' : 'ผิด', Math.round((a[qid].ms || 0) / 100) / 10, plainQ(Q_BY_ID[qid])].map(c).join(',')); });
+    });
+    var blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'mario-room-' + TR.code + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 500);
+  }
+
+  /* ============================================================
+   *  เริ่มต้น
+   * ============================================================ */
+  function init() {
+    $('btnGoJoin').onclick = goJoin;
+    $('inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') goJoin(); });
+    $('btnTeacher').onclick = goTeacher;
+    $('btnReroll').onclick = rollAvatar;
+    $('btnJoin').onclick = doJoin;
+    $('btnJoinBack').onclick = function () { show('scrHome'); };
+    $('btnTLogin').onclick = doTLogin;
+    $('inPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doTLogin(); });
+    $('btnTLoginBack').onclick = function () { show('scrHome'); };
+    $('btnTOut').onclick = function () { sessionStorage.removeItem('mario_t'); if (DB.dropAdmin) DB.dropAdmin(); if (TH.unsub) TH.unsub(); show('scrHome'); };
+    $('selPack').onchange = function () { setPack(+this.value); };
+    ['inDur', 'inAns', 'inNq'].forEach(function (id) { $(id).addEventListener('input', refreshPool); });
+    $('btnPreviewQ').onclick = previewQuestions;
+    $('btnCreate').onclick = createRoom;
+    $('btnTBack').onclick = function () { closeTRoom(); openTHome(); };
+    $('btnStart').onclick = startGameTeacher;
+    $('btnEnd').onclick = endGameTeacher;
+    $('btnCsv').onclick = exportCsv;
+    $('btnCopy').onclick = function () { try { navigator.clipboard.writeText(TR.link); toast('คัดลอกลิงก์แล้ว'); } catch (e) { toast(TR.link); } };
+    $('btnProj').onclick = function () { var s = $('scrTRoom'); s.classList.toggle('proj'); if (s.classList.contains('proj')) enterFull(); };
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.onclick = function () {
+        document.querySelectorAll('.tab').forEach(function (x) { x.classList.toggle('on', x === t); });
+        TR.tab = t.dataset.tab;
+        $('tabRank').classList.toggle('hidden', TR.tab !== 'rank'); $('tabQs').classList.toggle('hidden', TR.tab !== 'qs'); $('tabWho').classList.toggle('hidden', TR.tab !== 'who');
+        TR.dirty = true;
+      };
+    });
+    $('btnResHome').onclick = function () { leaveGame(false); };
+    $('btnMute').onclick = function () { var m = !Game.isMuted(); Game.setMuted(m); this.textContent = m ? '🔇' : '🔊'; };
+    $('btnFull').onclick = toggleFull;
+    bindBtn($('btnL'), 'left'); bindBtn($('btnR'), 'right'); bindBtn($('btnJ'), 'jump');
+    window.addEventListener('beforeunload', function () { if (S) { try { DB.update('rooms/' + S.code + '/players/' + S.uid, { on: 0 }); } catch (e) { } } });
+    DB.ready.then(initHome, function (e) {
+      show('scrHome');
+      modal('เชื่อมต่อฐานข้อมูลไม่สำเร็จ (' + esc(e && (e.code || e.message)) + ')<br>ตรวจว่าเปิดการล็อกอินแบบ Anonymous ใน Firebase แล้ว และลองโหลดหน้าใหม่');
+    });
+  }
+  window.addEventListener('DOMContentLoaded', init);
+
+  // ใช้ทดสอบ/ดีบัก
+  window.__app = { get S() { return S; }, get TR() { return TR; }, show: show };
+})();
