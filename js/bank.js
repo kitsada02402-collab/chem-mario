@@ -51,6 +51,7 @@
     ['ans', /^(เฉลย|คำตอบ|answer|ans|key)$/],
     ['exp', /^(คำอธิบาย|อธิบาย|เหตุผล|เฉลยละเอียด|explanation|exp)$/],
     ['ref', /^(อ้างอิง|ที่มา|ref|source)$/],
+    ['imgd', /^(imagedata|imgdata|imagebase64|base64|ภาพข้อมูล|ข้อมูลภาพ)$/],
     ['img', /^(ภาพ|รูป|รูปภาพ|ภาพประกอบ|image|img|url)$/],
     ['keep', /^(ไม่สลับ|ห้ามสลับ|keep)$/]
   ];
@@ -154,7 +155,8 @@
       if (f.exp) q.exp = f.exp;
       if (f.ref) q.ref = f.ref;
       var u = f.img ? safeUrl(f.img) : '';
-      if (f.img && !u) res.warnings.push('แถว ' + lineNo + ': ลิงก์ภาพใช้ไม่ได้ (ต้องขึ้นต้น http:// หรือ https://)');
+      if (f.imgd && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(f.imgd)) { q.imgUrl = f.imgd; u = ''; }
+      else if (f.img && !u) res.warnings.push('แถว ' + lineNo + ': ลิงก์ภาพใช้ไม่ได้ (ต้องขึ้นต้น http:// หรือ https:// หรือฝังภาพมาในช่อง imageData)');
       if (u) q.imgUrl = u;
       if (/^(1|y|yes|ใช่|จริง|true)$/i.test(f.keep || '')) q.keep = true;
 
@@ -252,7 +254,19 @@
   function fromJSON(text, opt) {
     var data;
     try { data = JSON.parse(text); } catch (e) { return { questions: [], sections: [], errors: ['ไฟล์ JSON อ่านไม่ได้: ' + e.message], warnings: [] }; }
-    var list = Array.isArray(data) ? data : (data.questions || []);
+    var list = Array.isArray(data) ? data : (data.questions || data.items || data.rows || data.data || []);
+    // JSON ที่ใช้หัวคอลัมน์เป็นชื่อฟิลด์ (เช่น ประเภท, โจทย์, ตัวเลือก1, เฉลย, imageData) -> แปลงเป็นตาราง
+    var objs = list.filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
+    if (objs.length) {
+      var keys = [], seen = {};
+      objs.forEach(function (o) { Object.keys(o).forEach(function (k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } }); });
+      var mp = mapHeader(keys);
+      if (mp && mp.indexOf('q') >= 0) {
+        var trows = [keys];
+        objs.forEach(function (o) { trows.push(keys.map(function (k) { var v = o[k]; return v == null ? '' : (typeof v === 'object' ? toArr(v).join(' | ') : String(v)); })); });
+        return fromRows(trows, opt);
+      }
+    }
     var rows = [['ประเภท', 'หัวข้อ', 'โจทย์', 'ตัวเลือก1', 'ตัวเลือก2', 'ตัวเลือก3', 'ตัวเลือก4', 'ตัวเลือก5', 'ตัวเลือก6', 'เฉลย', 'คำอธิบาย', 'อ้างอิง', 'ภาพ']];
     list.forEach(function (q) {
       var t = q.type || 'mcq', o = [], a = '';

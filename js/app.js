@@ -545,6 +545,43 @@
     $('bankEd').classList.remove('hidden');
     $('bankEd').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  // ย่อภาพที่ฝังมาในไฟล์ JSON (data:image/...;base64) ให้กว้างไม่เกิน 900 px แล้วเก็บเป็น JPEG เพื่อลดขนาดฐานข้อมูลและเวลาโหลดบนมือถือ
+  function shrinkDataUrl(u, cb) {
+    var im = new Image();
+    im.onload = function () {
+      try {
+        var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, 900 / w);
+        var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        var o = c.toDataURL('image/jpeg', 0.82);
+        cb(o.length < u.length ? o : u);
+      } catch (e) { cb(u); }
+    };
+    im.onerror = function () { cb(u); };
+    im.src = u;
+  }
+  function shrinkJsonImages(text, done) {
+    var data; try { data = JSON.parse(text); } catch (e) { done(text); return; }
+    var refs = [], before = 0;
+    (function walk(o) {
+      if (!o || typeof o !== 'object') return;
+      Object.keys(o).forEach(function (k) {
+        var v = o[k];
+        if (typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(v)) { refs.push([o, k]); before += v.length; }
+        else if (v && typeof v === 'object') walk(v);
+      });
+    })(data);
+    if (!refs.length) { done(text); return; }
+    var i = 0, after = 0;
+    (function next() {
+      if (i >= refs.length) {
+        done(JSON.stringify(data), 'ย่อภาพ ' + refs.length + ' ภาพ: ' + Math.round(before / 1024) + ' KB → ' + Math.round(after / 1024) + ' KB');
+        return;
+      }
+      var r = refs[i++];
+      shrinkDataUrl(r[0][r[1]], function (o) { r[0][r[1]] = o; after += o.length; next(); });
+    })();
+  }
   function bedSource() { return BK.imp === 'file' ? BK.fileText : BK.imp === 'sheet' ? $('bedPaste').value : $('bedWord').value; }
   function bedMode() { var e = BK.edit && BK.edit.id ? BK.byId[BK.edit.id] : null; return e ? document.querySelector('input[name=bedMode]:checked').value : 'new'; }
   function analyze() {
@@ -951,7 +988,13 @@
     $('bedFile').onchange = function () {
       var f = this.files && this.files[0]; if (!f) return;
       var rd = new FileReader();
-      rd.onload = function () { BK.fileText = String(rd.result || ''); analyze(); };
+      rd.onload = function () {
+        var txt = String(rd.result || '').replace(/^\uFEFF/, '');
+        if (/^\s*[\[{]/.test(txt) && txt.indexOf('data:image/') >= 0) {
+          $('bedReport').innerHTML = '<div class="rep">⏳ กำลังย่อภาพในไฟล์ให้เล็กลง (ช่วยให้มือถือนักเรียนโหลดเร็ว)…</div>';
+          shrinkJsonImages(txt, function (out, info) { BK.fileText = out; analyze(); if (info) { var el = document.createElement('div'); el.className = 'note'; el.textContent = info; $('bedReport').insertBefore(el, $('bedReport').firstChild); } });
+        } else { BK.fileText = txt; analyze(); }
+      };
       rd.readAsText(f, 'utf-8');
     };
     $('btnResHome').onclick = function () { leaveGame(false); };
