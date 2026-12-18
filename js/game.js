@@ -11,6 +11,8 @@
   // ค่าฟิสิกส์ (พิกเซล/วินาที)
   var MAXV = 150, ACC = 1100, FRIC = 1500, GRAV = 1500, JV = 520, MAXFALL = 640;
   var POS_SOLO = 1.2;        // โหมดเล่นแยก: ส่งตำแหน่งให้ครูดูสดเท่านั้น จึงส่งห่างขึ้น
+  var POS_WATCH = 0.083;     // ครูกำลังดูคนนี้อยู่: ส่งตำแหน่ง+สถานะด่านจริง ~12 ครั้ง/วินาที ให้จอครูลื่น
+  var watched = false;
   var POS_INTERVAL = 0.3;    // วินาที ระหว่างการส่งตำแหน่ง (เพิ่มค่านี้ให้ประหยัดข้อมูล เช่น 0.4)
 
   var cv, ctx, dpr = 1, scale = 1, viewW = 640;
@@ -70,7 +72,7 @@
     var now = hooks.now();
     if (cfg.startAt && now >= cfg.startAt + 1500) { openDoor(true); P.state = 'play'; respawn(true); }
     if (P.finished) { openDoor(true); P.state = 'done'; P.x = lv.castleX + 22; P.y = GY * TS - P.h - 1; P.maxProg = 1; }
-    keys.left = keys.right = keys.jump = false; prevJump = false;
+    keys.left = keys.right = keys.jump = false; prevJump = false; watched = false;
     running = true; statsDirty = true; statsT = 0; posT = 0; lastPos = '';
     resize();
     window.addEventListener('resize', resize);
@@ -202,7 +204,7 @@
     // ส่งข้อมูล
     statsT -= dt; posT -= dt;
     if (statsT <= 0) { statsT = 1.5; emitStats(false); }
-    if (posT <= 0) { posT = cfg.share ? POS_INTERVAL : POS_SOLO; emitPos(); }
+    if (posT <= 0) { posT = watched ? POS_WATCH : (cfg.share ? POS_INTERVAL : POS_SOLO); emitPos(); if (watched) emitView(); }
   }
 
   function updatePlayer(dt, now) {
@@ -395,8 +397,27 @@
   function animCode() { return { idle: 0, walk1: 1, walk2: 1, jump: 2, ask: 3 }[P.anim] || 0; }
   function emitPos(force) {
     if (!hooks.onPos) return;
-    var s = Math.round(P.x) + ',' + Math.round(P.y) + ',' + P.face + ',' + (P.state === 'done' ? 4 : animCode());
+    // x,y,ทิศ,ท่า,ความเร็วแนวนอน,ความเร็วแนวตั้ง (ไม่เกิน 40 ตัวอักษรตามกฎฐานข้อมูล)
+    var s = Math.round(P.x) + ',' + Math.round(P.y) + ',' + P.face + ',' + (P.state === 'done' ? 4 : animCode()) + ',' + Math.round(P.vx) + ',' + Math.round(P.vy);
     if (s !== lastPos || force) { lastPos = s; hooks.onPos(s); }
+  }
+
+  // สถานะด่านจริงของคนที่ครูกำลังดู: ศัตรู(ตำแหน่ง, x=ถูกเหยียบ) | เหรียญที่เก็บแล้ว(hex) | กล่องคำถามที่ใช้แล้ว(0/1)
+  function emitView() {
+    if (!hooks.onView || !lv) return;
+    var en = [], i;
+    for (i = 0; i < lv.enemies.length; i++) { var e = lv.enemies[i]; en.push(Math.round(e.x) + (e.dead ? 'x' : '')); }
+    var hex = '';
+    for (i = 0; i < lv.coins.length; i += 4) {
+      hex += ((lv.coins[i].got ? 1 : 0) | ((lv.coins[i + 1] && lv.coins[i + 1].got) ? 2 : 0) | ((lv.coins[i + 2] && lv.coins[i + 2].got) ? 4 : 0) | ((lv.coins[i + 3] && lv.coins[i + 3].got) ? 8 : 0)).toString(16);
+    }
+    var used = lv.qblocks.map(function (q) { return q.used ? 1 : 0; }).join('');
+    hooks.onView(en.join(',') + '|' + hex + '|' + used);
+  }
+  function setWatched(b) {
+    b = !!b; if (b === watched) return;
+    watched = b; posT = 0;
+    if (b && running) { emitPos(true); emitView(); }
   }
 
   /* ---------- ผู้เล่นคนอื่น (โปร่งใส) ---------- */
@@ -469,6 +490,7 @@
     setCfg: function (p) { Object.keys(p).forEach(function (k) { cfg[k] = p[k]; }); },
     setMuted: function (m) { muted = m; }, isMuted: function () { return muted; },
     sfx: sfx, resize: resize, ghostIds: function () { return Object.keys(ghosts); },
-    flushStats: function () { statsDirty = true; emitStats(true); }
+    flushStats: function () { statsDirty = true; emitStats(true); },
+    setWatched: setWatched
   };
 })();

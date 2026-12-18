@@ -195,6 +195,7 @@
             var ls = liveStr(o); if (ls !== S.lastLive) { S.lastLive = ls; DB.set(base + 'live/' + uid, ls); }
           },
           onPos: function (str) { DB.set(base + 'pos/' + uid, str); },
+          onView: function (str) { var r = DB.set(base + 'view/' + uid, str); if (r && r.catch) r.catch(function () { }); },
           onFinish: function () { onFinish(); },
           onTimeUp: function () { setTimeout(function () { Quiz.abort(); showResults(); }, 600); },
           onToast: function (m) { toast(m, 4200); }
@@ -206,6 +207,7 @@
         if (!m || !S) return;
         S.meta = m;
         if (m.mode !== 'solo') { Game.setCfg({ startAt: m.startAt, endAt: m.endAt }); S.cfg.startAt = m.startAt; S.cfg.endAt = m.endAt; }
+        Game.setWatched(!S.ended && m.status !== 'ended' && String(m.watch || '').split(',').indexOf(S.uid) >= 0);   // ครูกำลังดูเราอยู่ → ส่งตำแหน่งถี่ขึ้น
         if (m.status === 'ended' && !S.ended) { S.ended = true; S.resDirty = true; Quiz.abort(); showResults(); }
       }));
       // นักเรียนไม่ฟัง players ทั้งก้อน (ข้อมูลเปลี่ยนบ่อย 50 คน × 50 เครื่อง = เปลืองโควตา) ฟังเฉพาะโหนดย่อที่จำเป็น
@@ -773,12 +775,22 @@
     if (t === 'live') liveOn(); else liveOff();
     TR.dirty = true;
   }
+  // บอกนักเรียนที่ครูกำลังดูอยู่ (meta.watch) ให้ส่งตำแหน่งถี่ขึ้น
+  function pushWatch(clear) {
+    if (!TR) return;
+    var uid = (!clear && TR.spec && TR.meta && TR.meta.status !== 'ended') ? ((Spectate.getInfo() || {}).uid || '') : '';
+    if (uid === (TR.lastWatch || '')) return;
+    TR.lastWatch = uid;
+    var r = DB.update('rooms/' + TR.code + '/meta', { watch: uid || null }); if (r && r.catch) r.catch(function () { });
+  }
   function liveOn() {
     if (!TR || TR.liveOn) return;
     TR.liveOn = true; TR.posBuf = {};
     var base = 'rooms/' + TR.code + '/';
     function got(k, v) { TR.posBuf[k] = v; if (TR.spec) Spectate.pos(k, v); }
     TR.unsubPos = DB.onChild(base + 'pos', { added: got, changed: got, removed: function (k) { delete TR.posBuf[k]; if (TR.spec) Spectate.remove(k); } });
+    function gotV(k, v) { if (TR.spec) Spectate.view(k, v); }
+    TR.unsubView = DB.onChild(base + 'view', { added: gotV, changed: gotV, removed: function () { } });
     TR.liveTimer = setInterval(updateLive, 500);
     ensureSpec();
   }
@@ -786,7 +798,9 @@
     if (!TR || !TR.liveOn) return;
     TR.liveOn = false;
     try { TR.unsubPos && TR.unsubPos(); } catch (e) { }
+    try { TR.unsubView && TR.unsubView(); } catch (e) { }
     clearInterval(TR.liveTimer);
+    pushWatch(true);
     if (TR.spec) { Spectate.stop(); TR.spec = false; }
   }
   function ensureSpec() {
@@ -814,6 +828,7 @@
   function updateLive() {
     if (!TR || !TR.liveOn) return;
     if (!TR.spec) ensureSpec();
+    pushWatch();
     var m = TR.meta || {}, pl = TR.players, rk = ranked(pl), info = TR.spec ? Spectate.getInfo() : {};
     // ผู้เล่นที่กำลังตาม
     var u = info.uid, p = u && pl[u];
