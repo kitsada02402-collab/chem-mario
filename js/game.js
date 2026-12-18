@@ -74,6 +74,9 @@
     running = true; statsDirty = true; statsT = 0; posT = 0; lastPos = '';
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resizeSoon);
+    window.addEventListener('vpchange', resize);
+    resizeSoon();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     lastT = performance.now(); acc = 0;
@@ -83,14 +86,20 @@
     running = false;
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('orientationchange', resizeSoon);
+    window.removeEventListener('vpchange', resize);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('keyup', onKey, true);
   }
 
+  var rsW = 0, rsH = 0, rsChk = 0;
+  // iOS ส่ง resize มาช้า/ด้วยค่าเก่า จึงวัดซ้ำหลายจังหวะหลังหมุนจอ
+  function resizeSoon() { [80, 250, 600, 1200].forEach(function (ms) { setTimeout(resize, ms); }); }
   function resize() {
     if (!cv) return;
-    var r = cv.parentNode.getBoundingClientRect();
-    var w = Math.max(200, r.width), h = Math.max(120, r.height);
+    var pn = cv.parentNode, r = pn.getBoundingClientRect();
+    var w = Math.max(200, pn.clientWidth || r.width), h = Math.max(120, pn.clientHeight || r.height);
+    rsW = w; rsH = h;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -117,6 +126,8 @@
     var dt = Math.max(0, Math.min(0.1, (t - lastT) / 1000)); lastT = t; acc += dt;
     var guard = 0;
     while (acc >= 1 / 60 && guard++ < 8) { step(1 / 60); acc -= 1 / 60; }
+    // ตรวจเป็นระยะว่ากรอบเกมเปลี่ยนขนาดโดยไม่มี event หรือไม่ (กันจอค้างขนาดเก่าบน iOS)
+    if ((++rsChk & 15) === 0 && cv) { var pn = cv.parentNode; if (Math.abs(pn.clientWidth - rsW) > 1 || Math.abs(pn.clientHeight - rsH) > 1) resize(); }
     render(dt);
     raf = requestAnimationFrame(loop);
   }

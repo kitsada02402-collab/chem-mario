@@ -37,6 +37,8 @@
   function show(id) {
     ['scrHome', 'scrJoin', 'scrTLogin', 'scrTHome', 'scrBank', 'scrTRoom', 'scrGame', 'scrResult'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
     document.body.classList.toggle('ingame', id === 'scrGame');
+    document.documentElement.classList.toggle('ingame', id === 'scrGame');
+    if (window.Viewport) Viewport.settle();
   }
   function modal(html, btns) {
     $('modalBody').innerHTML = html;
@@ -1000,6 +1002,8 @@
     $('btnResHome').onclick = function () { leaveGame(false); };
     $('btnMute').onclick = function () { var m = !Game.isMuted(); Game.setMuted(m); this.textContent = m ? '🔇' : '🔊'; };
     $('btnFull').onclick = toggleFull;
+    // iPhone (Chrome/Safari) ไม่รองรับโหมดเต็มจอของหน้าเว็บ → ซ่อนปุ่มที่กดแล้วไม่เกิดอะไร
+    if (!document.documentElement.requestFullscreen) $('btnFull').classList.add('hidden');
     bindBtn($('btnL'), 'left'); bindBtn($('btnR'), 'right'); bindBtn($('btnJ'), 'jump');
     window.addEventListener('beforeunload', function () { if (S) { try { DB.update('rooms/' + S.code + '/players/' + S.uid, { on: 0 }); } catch (e) { } } });
     DB.ready.then(initHome, function (e) {
