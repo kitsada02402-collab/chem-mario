@@ -1,6 +1,6 @@
 /* ============================================================
  * เอนจินเกมแพลตฟอร์ม  window.Game
- *   Game.start({canvas, cfg, level, hooks, me:{uid,name,color,hat}, restore})
+ *   Game.start({canvas, cfg, level, hooks, me:{uid,name,color,av}, restore})   canvas = ชั้นตัวหนังสือ (ฉาก 3 มิติวาดโดย world3d.js อยู่ด้านล่าง)
  *   cfg  : { startAt, endAt, lives, penalty, share }   (เวลาเป็นมิลลิวินาทีตามนาฬิกาเซิร์ฟเวอร์)
  *   hooks: { now(), onAsk(idx), onStats(obj), onPos(str), onFinish(info), onTimeUp(), onToast(msg) }
  * ============================================================ */
@@ -12,13 +12,15 @@
   var MAXV = 150, ACC = 1100, FRIC = 1500, GRAV = 1500, JV = 520, MAXFALL = 640;
   var POS_SOLO = 1.2;        // โหมดเล่นแยก: ส่งตำแหน่งให้ครูดูสดเท่านั้น จึงส่งห่างขึ้น
   var POS_WATCH = 0.083;     // ครูกำลังดูคนนี้อยู่: ส่งตำแหน่ง+สถานะด่านจริง ~12 ครั้ง/วินาที ให้จอครูลื่น
-  var watched = false;
+  var watched = false, use3d = false;
+  var PH = 36, NET_H = 22;   // ความสูงตัวคน (px) / ความสูงอ้างอิงในข้อมูลตำแหน่งที่ส่งผ่านเครือข่าย (คงรูปแบบเดิม)
   var POS_INTERVAL = 0.3;    // วินาที ระหว่างการส่งตำแหน่ง (เพิ่มค่านี้ให้ประหยัดข้อมูล เช่น 0.4)
 
   var cv, ctx, dpr = 1, scale = 1, viewW = 640;
   var lv, cfg, hooks, P, qmap, me;
   var running = false, raf = 0, lastT = 0, acc = 0, gtime = 0;
-  var keys = { left: false, right: false, jump: false }, prevJump = false;
+  var keys = { left: false, right: false, jump: false }, jumpQ = 0;   // jumpQ = จำนวนครั้งที่กดกระโดดและยังไม่ได้ใช้ (แตะเร็วแค่ไหนก็ไม่หาย)
+  var JV2 = 560, FLIP = 0.46;   // กระโดดครั้งที่ 2 กลางอากาศ: แรงกว่าครั้งแรก + เวลาตีลังกา (วินาที)
   var camX = 0, ghosts = {}, parts = [], bumpT = {};
   var doorOpen = false, doorAnim = 0, timeUpFired = false;
   var statsT = 0, posT = 0, lastPos = '', statsDirty = true;
@@ -38,6 +40,7 @@
         o.connect(g); g.connect(audio.destination); o.start(now); o.stop(now + dur);
       }
       if (name === 'jump') beep(380, 760, 0.14);
+      else if (name === 'jump2') beep(560, 1180, 0.17);
       else if (name === 'coin') { beep(988, 988, 0.07); setTimeout(function () { try { now = audio.currentTime; beep(1319, 1319, 0.18); } catch (e) { } }, 70); }
       else if (name === 'stomp') beep(300, 90, 0.12);
       else if (name === 'hurt') beep(260, 80, 0.3, 'sawtooth', 0.06);
@@ -53,16 +56,18 @@
     stop();
     cv = o.canvas; ctx = cv.getContext('2d');
     cfg = o.cfg; hooks = o.hooks; lv = o.level; me = o.me;
-    Render.init();
+    use3d = !!(window.World3D && World3D.supported() && World3D.attach(cv.parentNode) && World3D.open(lv));
+    cv.parentNode.classList.toggle('is3d', use3d);
+    if (!use3d) Render.init();
     qmap = {};
     lv.qblocks.forEach(function (q, i) { qmap[q.ty * lv.rowW + q.tx] = i; });
     var rs = o.restore || {};
     var spawnTx = 2 + (L.hashStr(me.uid) % 11);
     P = {
-      x: spawnTx * TS, y: GY * TS - 22, w: 16, h: 22, vx: 0, vy: 0, face: 1, onGround: false, coyote: 0, jbuf: 0, invuln: 0,
+      x: spawnTx * TS, y: GY * TS - PH, w: 16, h: PH, vx: 0, vy: 0, face: 1, onGround: false, coyote: 0, jbuf: 0, airJ: 1, cut: true, flip: 0, invuln: 0,
       state: 'lobby', anim: 'idle', animT: 0, cp: rs.cp !== undefined ? rs.cp : -1, maxProg: rs.prog || 0,
       lives: rs.lives || cfg.lives, score: rs.score || 0, coins: rs.coins || 0, correct: rs.correct || 0, wrong: rs.wrong || 0,
-      deaths: rs.deaths || 0, finished: !!rs.finished, finishedAt: rs.finishedAt || 0, asking: -1, pendingZero: false
+      deaths: rs.deaths || 0, finished: !!rs.finished, finishedAt: rs.finishedAt || 0, asking: -1, pendingZero: false, cheer: 0, hurt: 0
     };
     (rs.usedIdx || []).forEach(function (i) {
       var q = lv.qblocks[i]; if (q) { q.used = true; lv.tiles[q.ty * lv.rowW + q.tx] = T.USED; }
@@ -72,7 +77,7 @@
     var now = hooks.now();
     if (cfg.startAt && now >= cfg.startAt + 1500) { openDoor(true); P.state = 'play'; respawn(true); }
     if (P.finished) { openDoor(true); P.state = 'done'; P.x = lv.castleX + 22; P.y = GY * TS - P.h - 1; P.maxProg = 1; }
-    keys.left = keys.right = keys.jump = false; prevJump = false; watched = false;
+    keys.left = keys.right = keys.jump = false; jumpQ = 0; watched = false;
     running = true; statsDirty = true; statsT = 0; posT = 0; lastPos = '';
     resize();
     window.addEventListener('resize', resize);
@@ -85,6 +90,7 @@
     raf = requestAnimationFrame(loop);
   }
   function stop() {
+    if (running && use3d) World3D.close();
     running = false;
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', resize);
@@ -105,8 +111,9 @@
     dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-    scale = h / VH;
+    scale = h / (use3d ? World3D.VIEW_H * TS : VH);
     viewW = w / scale;
+    if (use3d && pn.clientWidth > 2) World3D.size(w, h);
   }
 
   function onKey(e) {
@@ -116,11 +123,12 @@
     var down = e.type === 'keydown', k = e.key, used = true;
     if (k === 'ArrowLeft' || k === 'a' || k === 'A') keys.left = down;
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') keys.right = down;
-    else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W') keys.jump = down;
+    else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W') setKey('jump', down);
     else used = false;
     if (used) e.preventDefault();
   }
-  function setKey(name, v) { keys[name] = !!v; }
+  function setKey(name, v) { v = !!v; if (name === 'jump' && v && !keys.jump) pressJump(); keys[name] = v; }
+  function pressJump() { if (jumpQ < 2) jumpQ++; }
 
   /* ---------- ลูป ---------- */
   function loop(t) {
@@ -130,7 +138,7 @@
     while (acc >= 1 / 60 && guard++ < 8) { step(1 / 60); acc -= 1 / 60; }
     // ตรวจเป็นระยะว่ากรอบเกมเปลี่ยนขนาดโดยไม่มี event หรือไม่ (กันจอค้างขนาดเก่าบน iOS)
     if ((++rsChk & 15) === 0 && cv) { var pn = cv.parentNode; if (Math.abs(pn.clientWidth - rsW) > 1 || Math.abs(pn.clientHeight - rsH) > 1) resize(); }
-    render(dt);
+    if (cv.parentNode.clientWidth > 2) render(dt);   // หน้าเกมถูกซ่อน (ดูสรุปผล) ไม่ต้องวาด
     raf = requestAnimationFrame(loop);
   }
 
@@ -153,8 +161,11 @@
     var cp = P.cp >= 0 ? lv.checkpoints[P.cp] : null;
     P.x = cp ? cp.x : (DOOR_X + 2) * TS; P.y = GY * TS - P.h - 1;
     P.vx = P.vy = 0; P.invuln = 2.2; P.onGround = false;
-    camX = Math.max(0, P.x - viewW * 0.42);
+    camX = camClamp(P.x + P.w / 2 - viewW * (use3d ? 0.36 : 0.42));
   }
+
+  // ขอบเขตกล้อง: ถ้าจอกว้างกว่าห้องเรียน ให้ห้องอยู่กลางจอ
+  function camClamp(x) { var lo = use3d ? Math.min(0, ((DOOR_X + 1) * TS - viewW) / 2) : 0; return Math.max(lo, Math.min(Math.max(lo, lv.W * TS - viewW + (use3d ? 3 * TS : 0)), x)); }
 
   function zeroLives() {
     P.lives = cfg.lives; P.deaths++;
@@ -170,7 +181,7 @@
     statsDirty = true;
     if (P.lives <= 0) { zeroLives(); return; }
     if (reason === 'pit') respawn();
-    else { P.invuln = 1.8; P.vy = -250; P.vx = -P.face * 150; }
+    else { P.invuln = 1.8; P.hurt = 0.4; P.vy = -250; P.vx = -P.face * 150; }
     emitStats(true);
   }
 
@@ -197,9 +208,9 @@
     Object.keys(bumpT).forEach(function (k) { bumpT[k] -= dt; if (bumpT[k] <= 0) delete bumpT[k]; });
     parts = parts.filter(function (p) { p.life -= dt; if (p.k === 'c') { p.vy += 700 * dt; } p.y += p.vy * dt; if (p.vx) p.x += p.vx * dt; return p.life > 0; });
     // กล้อง
-    var worldW = lv.W * TS;
-    var target = P.x + P.w / 2 - viewW * 0.42;
-    target = Math.max(0, Math.min(Math.max(0, worldW - viewW), target));
+    var target = use3d && P.state === 'lobby' ? Math.max(camClamp(-1e6), Math.min(camClamp(P.x + P.w / 2 - viewW * 0.5), (DOOR_X + 1) * TS - viewW + 2 * TS)) : camClamp(P.x + P.w / 2 - viewW * (use3d ? 0.36 : 0.42));
+    if (P.hurt > 0) P.hurt -= dt;
+    if (P.flip > 0) P.flip = P.onGround ? 0 : P.flip - dt;
     camX += (target - camX) * Math.min(1, dt * 7);
     // ส่งข้อมูล
     statsT -= dt; posT -= dt;
@@ -211,10 +222,10 @@
     var st = P.state;
     var frozen = (st === 'ask' || st === 'timeup' || st === 'done');
     var dir = 0;
-    if (st === 'finishing') dir = 1;
+    if (st === 'finishing') { if (P.cheer > 0) P.cheer -= dt; dir = P.cheer > 0 ? 0 : 1; }
     else if (!frozen) dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
 
-    if (frozen) { P.vx = 0; }
+    if (frozen) { P.vx = 0; jumpQ = 0; }
     else {
       var target = dir * (st === 'finishing' ? 90 : MAXV);
       if (dir !== 0) {
@@ -225,12 +236,17 @@
         var f = FRIC * dt;
         if (Math.abs(P.vx) <= f) P.vx = 0; else P.vx -= (P.vx > 0 ? 1 : -1) * f;
       }
-      var edge = keys.jump && !prevJump; prevJump = keys.jump;
+      var edge = jumpQ > 0; if (edge) jumpQ--;
       if (st !== 'finishing') {
         P.jbuf = edge ? 0.12 : Math.max(0, P.jbuf - dt);
         P.coyote = P.onGround ? 0.1 : Math.max(0, P.coyote - dt);
-        if (P.jbuf > 0 && P.coyote > 0) { P.vy = -JV; P.jbuf = 0; P.coyote = 0; P.onGround = false; sfx('jump'); }
-        if (!keys.jump && P.vy < -JV * 0.45) P.vy = -JV * 0.45;
+        if (P.onGround) P.airJ = 1;
+        if (P.jbuf > 0 && P.coyote > 0) { P.vy = -JV; P.jbuf = 0; P.coyote = 0; P.onGround = false; P.cut = true; sfx('jump'); }
+        else if (edge && P.airJ > 0) {   // กระโดดครั้งที่ 2 กลางอากาศ
+          P.airJ--; P.vy = -JV2; P.jbuf = 0; P.cut = false; P.flip = FLIP; sfx('jump2');
+          parts.push({ k: 'r', x: P.x + P.w / 2, y: P.y + P.h, vy: 0, life: 0.32 });
+        }
+        if (P.cut && !keys.jump && P.vy < -JV * 0.6) P.vy = -JV * 0.6;   // แตะสั้น = กระโดดเตี้ยลงเล็กน้อย
       }
     }
     if (st === 'ask') P.vy = 0; else P.vy = Math.min(MAXFALL, P.vy + GRAV * dt);
@@ -260,7 +276,7 @@
       for (i = 0; i < lv.coins.length; i++) {
         var c = lv.coins[i];
         if (c.got) continue;
-        if (Math.abs(c.x - (P.x + P.w / 2)) < 14 && Math.abs(c.y - (P.y + P.h / 2)) < 16) {
+        if (Math.abs(c.x - (P.x + P.w / 2)) < 14 && c.y > P.y - 8 && c.y < P.y + P.h + 6) {
           c.got = true; P.coins++; P.score += 10; statsDirty = true; sfx('coin'); popup('+10', c.x, c.y - 6, '#ffd23f');
         }
       }
@@ -284,6 +300,8 @@
     // ท่าทาง
     P.animT += dt;
     if (P.state === 'ask') P.anim = 'ask';
+    else if (P.hurt > 0) P.anim = 'hurt';
+    else if (P.state === 'finishing' && P.cheer > 0) P.anim = 'cheer';
     else if (!P.onGround) P.anim = 'jump';
     else if (Math.abs(P.vx) > 12) P.anim = (Math.floor(P.animT / 0.11) % 2) ? 'walk1' : 'walk2';
     else P.anim = 'idle';
@@ -291,7 +309,7 @@
 
   function finishRun(now) {
     if (P.finished) return;
-    P.finished = true; P.finishedAt = now; P.state = 'finishing';
+    P.finished = true; P.finishedAt = now; P.state = 'finishing'; P.cheer = 1.2;
     var remain = cfg.endAt ? Math.max(0, (cfg.endAt - now) / 1000) : 0;
     var bonus = 200 + Math.min(200, Math.round(remain / 3));
     P.score += bonus; P.maxProg = 1; statsDirty = true;
@@ -342,7 +360,7 @@
       lv.tiles[key] = T.USED; lv.qblocks[idx].used = true;
       bumpT[key] = 0.16; sfx('bump');
       P.state = 'ask'; P.asking = idx; P.vx = 0;
-      keys.left = keys.right = keys.jump = false; prevJump = false;
+      keys.left = keys.right = keys.jump = false; jumpQ = 0;
       parts.push({ k: 'c', x: tx * TS + 12, y: ty * TS, vx: 0, vy: -240, life: 0.55, color: '#ffd23f' });
       emitPos(true);
       hooks.onAsk && hooks.onAsk(idx);
@@ -398,7 +416,7 @@
   function emitPos(force) {
     if (!hooks.onPos) return;
     // x,y,ทิศ,ท่า,ความเร็วแนวนอน,ความเร็วแนวตั้ง (ไม่เกิน 40 ตัวอักษรตามกฎฐานข้อมูล)
-    var s = Math.round(P.x) + ',' + Math.round(P.y) + ',' + P.face + ',' + (P.state === 'done' ? 4 : animCode()) + ',' + Math.round(P.vx) + ',' + Math.round(P.vy);
+    var s = Math.round(P.x) + ',' + Math.round(P.y + P.h - NET_H) + ',' + P.face + ',' + (P.state === 'done' ? 4 : animCode()) + ',' + Math.round(P.vx) + ',' + Math.round(P.vy);
     if (s !== lastPos || force) { lastPos = s; hooks.onPos(s); }
   }
 
@@ -423,13 +441,13 @@
   /* ---------- ผู้เล่นคนอื่น (โปร่งใส) ---------- */
   function setGhost(uid, info) {
     var g = ghosts[uid] || (ghosts[uid] = { x: 0, y: 0, tx: 0, ty: 0, f: 1, a: 0, init: false });
-    if (info) { g.name = info.name; g.color = info.color; g.hat = info.hat; }
+    if (info) { g.name = info.name; g.color = info.color; g.av = info.av; }
   }
   function moveGhost(uid, str) {
     if (!str || uid === me.uid) return;
     var g = ghosts[uid]; if (!g) g = ghosts[uid] = { x: 0, y: 0, tx: 0, ty: 0, f: 1, a: 0, init: false };
     var p = String(str).split(',');
-    g.tx = +p[0]; g.ty = +p[1]; g.f = +p[2] || 1; g.a = +p[3] || 0;
+    g.tx = +p[0]; g.ty = +p[1]; g.f = +p[2] || 1; g.a = +p[3] || 0; g.vx = +p[4] || 0; g.vy = +p[5] || 0;
     if (!g.init) { g.x = g.tx; g.y = g.ty; g.init = true; }
   }
   function removeGhost(uid) { delete ghosts[uid]; }
@@ -447,14 +465,41 @@
       if (g.x < camX - 40 || g.x > camX + viewW + 40) continue;
       if (g.a === 4) continue; // เข้าปราสาทแล้ว
       var anim = g.a === 2 ? 'jump' : g.a === 3 ? 'ask' : g.a === 1 ? (Math.floor(gtime / 0.11) % 2 ? 'walk1' : 'walk2') : 'idle';
-      Render.playerSprite(ctx, null, g.color, g.hat, g.x, g.y, 16, 22, g.f, anim, 0.5);
+      Render.playerSprite(ctx, null, avOf(g.av, ids[i]), g.x, g.y, 16, NET_H, g.f, anim, 0.5);
       shown++;
       if (g.a === 3) Render.bubble(ctx, g.x + 8, g.y - 28);
       if (shown <= 60) Render.label(ctx, g.name || '', g.x + 8, g.y - 12, 8, false);
     }
   }
 
+  function avOf(av, id) { return Avatar.valid(av) ? av : Avatar.fallback(id); }
+  var ANIM = { idle: 'idle', walk1: 'walk', walk2: 'walk', jump: 'jump', ask: 'ask', hurt: 'hurt', cheer: 'cheer' }, NETANIM = ['idle', 'walk', 'jump', 'ask', 'idle'], skip = 0;
+  function laneZ(uid) { return -0.45 - (L.hashStr(uid) % 7) * 0.13; }   // เพื่อนวิ่งเลนด้านหลัง ไม่ซ้อนทับกัน
+
+  function render3d(dt) {
+    if (window.Quiz && Quiz.isOpen() && (skip = (skip + 1) % 3)) return;   // ขณะตอบคำถาม ลดเฟรมเพื่อประหยัดแบตเตอรี่
+    var list = [], ids = Object.keys(ghosts), lab = [], i;
+    for (i = 0; i < ids.length; i++) {
+      var g = ghosts[ids[i]]; if (!g.init) continue;
+      var k = Math.min(1, dt * 9), ox = g.x; g.x += (g.tx - g.x) * k; g.y += (g.ty - g.y) * k;
+      if (g.a === 4) continue;
+      var sp = dt > 0 ? Math.abs(g.x - ox) / dt : 0; g.sp = (g.sp || 0) + (sp - (g.sp || 0)) * Math.min(1, dt * 8);
+      var z = laneZ(ids[i]), an = NETANIM[g.a] || 'idle'; if (an === 'idle' && g.sp > 40) an = 'walk';
+      list.push({ id: ids[i], x: g.x, y: g.y, h: NET_H, f: g.f, a: an, vx: Math.max(60, g.sp), vy: g.vy || 0, av: g.av, hi: false, z: z });
+      if (g.x > camX - 40 && g.x < camX + viewW + 40) lab.push([g, z]);
+    }
+    var hidden = P.state === 'done' && P.finished;
+    list.push({ id: me.uid, x: P.x, y: P.y, h: P.h, f: P.face, a: ANIM[P.anim] || 'idle', vx: P.vx, vy: P.vy, av: me.av, hi: true, z: 0, flip: P.flip > 0 ? 1 - P.flip / FLIP : 0, hide: hidden, blink: P.invuln > 0 && P.hurt <= 0 && Math.floor(P.invuln * 14) % 4 === 0 });
+    World3D.draw({ cx: camX + viewW / 2, fy: P.y + P.h, dt: dt, time: gtime, door: doorAnim, msg: msgRoom(), cp: P.cp, finished: P.finished, bump: bumpT, players: list });
+    // ชั้นตัวหนังสือ
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, rsW, rsH);
+    lab.slice(0, 40).forEach(function (l) { var g = l[0], p = World3D.project(g.x + 8, g.y + NET_H - 40, l[1]); Render.tag(ctx, g.name || '', p.x, p.y - 4, 11, false); if (g.a === 3) Render.think(ctx, p.x + 16, p.y - 24); });
+    if (!hidden) { var q = World3D.project(P.x + P.w / 2, P.y - 5, 0); Render.tag(ctx, me.name || 'ฉัน', q.x, q.y - 4, 13, true); if (P.state === 'ask') Render.think(ctx, q.x + 20, q.y - 28); }
+    for (i = 0; i < parts.length; i++) { var pt = parts[i], c = World3D.project(pt.x, pt.y, 0.3); Render.fx(ctx, pt, c.x, c.y, scale); }
+  }
+
   function render(dt) {
+    if (use3d) { render3d(dt); return; }
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     var time = gtime;
@@ -471,7 +516,7 @@
     // ผู้เล่น (ตัวเอง)
     var hidden = P.state === 'done' && P.finished;
     if (!hidden && !(P.invuln > 0 && Math.floor(P.invuln * 12) % 2 === 0)) {
-      Render.playerSprite(ctx, lv, me.color, me.hat, P.x, P.y, P.w, P.h, P.face, P.anim, 1);
+      Render.playerSprite(ctx, lv, avOf(me.av, me.uid), P.x, P.y, P.w, P.h, P.face, P.anim, 1);
     }
     if (!hidden) {
       Render.label(ctx, me.name || 'ฉัน', P.x + P.w / 2, P.y - 16, 9, true);
@@ -485,7 +530,7 @@
   function getCamX() { return camX; }
 
   window.Game = {
-    start: start, stop: stop, setKey: setKey, applyAnswer: applyAnswer, endAsk: endAsk,
+    start: start, stop: stop, setKey: setKey, pressJump: pressJump, applyAnswer: applyAnswer, endAsk: endAsk,
     setGhost: setGhost, moveGhost: moveGhost, removeGhost: removeGhost, getState: getState,
     setCfg: function (p) { Object.keys(p).forEach(function (k) { cfg[k] = p[k]; }); },
     setMuted: function (m) { muted = m; }, isMuted: function () { return muted; },

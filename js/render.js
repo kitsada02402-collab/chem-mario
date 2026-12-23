@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var L = window.Level, TS = L.TS, H = L.H, VH = H * TS, GY = L.GY, T = L.T, DOOR_X = L.DOOR_X;
-  var FONT = "Mali,Sarabun,'Noto Sans Thai',Loma,Tahoma,sans-serif";
+  var FONT = "Prompt,Sarabun,'Noto Sans Thai',Loma,Tahoma,sans-serif";
   var K = Sprites.K;
   var spr = null, dec = null, floorTile = null;
 
@@ -230,8 +230,8 @@
     }
     return -1;
   }
-  function playerSprite(ctx, lv, color, hat, x, y, w, h, face, anim, alpha) {
-    var fr = Sprites.player(color, hat), set = fr[anim] || fr.idle, img = set[face < 0 ? 1 : 0];
+  function playerSprite(ctx, lv, av, x, y, w, h, face, anim, alpha) {
+    var fr = Sprites.player(av), set = fr[anim] || fr.idle, img = set[face < 0 ? 1 : 0];
     if (lv) {
       var gy = groundBelow(lv, x + w / 2, y + h - 2);
       if (gy >= 0) {
@@ -257,11 +257,30 @@
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
       if (p.k === 't') { ctx.globalAlpha = Math.min(1, p.life * 1.6); txt(ctx, p.text, p.x, p.y, 11, p.color, 'center', 'rgba(70,60,130,.7)'); ctx.globalAlpha = 1; }
+      else if (p.k === 'r') fx(ctx, p, p.x, p.y, 1);
       else { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 6.2832); ctx.fill(); }
     }
   }
 
+  /* ---------- ป้ายและเอฟเฟกต์บนชั้นตัวหนังสือของฉาก 3 มิติ (พิกัดเป็นพิกเซลจอ) ---------- */
+  function tag(ctx, name, x, y, size, strong) {
+    if (!name) return; ctx.font = '600 ' + size + 'px ' + FONT; ctx.textAlign = 'center'; var w = ctx.measureText(name).width + size * 1.1, h = size * 1.5;
+    ctx.fillStyle = strong ? 'rgba(12,28,20,.78)' : 'rgba(12,28,20,.50)'; rr(ctx, x - w / 2, y - h, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = strong ? '#ffe08a' : '#ffffff'; ctx.fillText(name, x, y - h * 0.29);
+  }
+  function think(ctx, x, y) {
+    ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+    ctx.beginPath(); ctx.arc(x, y, 12, 0, 6.2832); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.beginPath(); ctx.arc(x - 9, y + 13, 3.4, 0, 6.2832); ctx.fill();
+    ctx.font = '800 16px ' + FONT; ctx.textAlign = 'center'; ctx.fillStyle = '#c2571a'; ctx.fillText('?', x, y + 6);
+  }
+  function fx(ctx, p, x, y, s) {
+    if (p.k === 't') { ctx.globalAlpha = Math.min(1, p.life * 1.6); ctx.font = '700 ' + Math.round(9 * s + 5) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(10,24,16,.75)'; ctx.strokeText(p.text, x, y); ctx.fillStyle = p.color; ctx.fillText(p.text, x, y); ctx.globalAlpha = 1; return; }
+    if (p.k === 'r') { var u = 1 - p.life / 0.32; ctx.strokeStyle = 'rgba(255,255,255,' + (0.9 * (1 - u)).toFixed(2) + ')'; ctx.lineWidth = 3.5 * (1 - u) + 1; ctx.beginPath(); ctx.ellipse(x, y, (6 + 16 * u) * s, (2 + 5 * u) * s, 0, 0, 6.2832); ctx.stroke(); return; }
+    var a = p.life * 9 + p.x; ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(1, Math.abs(Math.cos(a * 1.3)) * 0.8 + 0.2); ctx.fillStyle = p.color; ctx.fillRect(-3 * s, -2 * s, 6 * s, 4 * s); ctx.restore();
+  }
+
   window.Render = {
+    tag: tag, think: think, fx: fx,
     background: background, room: room, door: door, tiles: tiles, flags: flags, coins: coins, enemies: enemies,
     playerSprite: playerSprite, bubble: bubble, label: label, particles: particles, txt: txt, rr: rr, init: init, FONT: FONT
   };

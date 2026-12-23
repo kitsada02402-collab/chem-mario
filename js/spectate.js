@@ -14,14 +14,15 @@
   var lv, meta, getMeta, getPlayers, nowFn, raf = 0, running = false, lastT = 0, time = 0;
   var camX = 0, pos = {}, follow = 'leader', info = { uid: null, leader: null, last: null, count: 0 };
   var doorAnim = 0, dots = [], enemyBase = [], mapH = 40, reserve = 64;
-  var lobbyNow = false, views = {}, mirror = false, deadAt = [], rateN = 0, rateT = 0, rateVal = 0;
+  var use3d = false, lobbyNow = false, views = {}, mirror = false, deadAt = [], rateN = 0, rateT = 0, rateVal = 0;
   function nowS() { return performance.now() / 1000; }
 
   function start(o) {
     stop();
     cv = o.canvas; ctx = cv.getContext('2d'); getMeta = o.getMeta; meta = getMeta(); getPlayers = o.getPlayers; nowFn = o.now || Date.now;
-    Render.init();
     lv = Level.build(meta.seed, meta.nq);
+    use3d = !!(window.World3D && World3D.supported() && World3D.attach(cv.parentNode) && World3D.open(lv));
+    if (!use3d) Render.init();
     enemyBase = lv.enemies.map(function (e, i) { return { minx: e.minx, range: Math.max(8, e.maxx - e.minx), spd: e.spd, off: (i * 37) % 200 }; });
     pos = {}; views = {}; mirror = false; deadAt = []; camX = 0; time = 0; doorAnim = 0; running = true;
     cv.addEventListener('click', onClick);
@@ -30,6 +31,7 @@
     lastT = performance.now(); raf = requestAnimationFrame(loop);
   }
   function stop() {
+    if (running && use3d) World3D.close();
     running = false; cancelAnimationFrame(raf);
     window.removeEventListener('resize', resize);
     if (cv) cv.removeEventListener('click', onClick);
@@ -42,7 +44,8 @@
     cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
     cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
     mapH = Math.max(36, Math.min(48, cssH * 0.13)); reserve = mapH + 24;
-    scale = (cssH - reserve) / VH; viewW = cssW / scale;
+    scale = (cssH - reserve) / (use3d ? World3D.VIEW_H * TS : VH); viewW = cssW / scale;
+    if (use3d) World3D.size(cssW, cssH - reserve);
   }
   // รับตำแหน่ง "x,y,ทิศ,ท่า,vx,vy" เก็บเป็นตัวอย่างพร้อมเวลาที่ได้รับ แล้วให้ตอนวาดไล่ตามด้วยการ interpolate (ไม่กระโดดตามช่วงที่ข้อมูลมา)
   function setPos(uid, str) {
@@ -88,7 +91,7 @@
   function loop(t) {
     if (!running) return;
     var dt = Math.max(0, Math.min(0.1, (t - lastT) / 1000)); lastT = t; time += dt;
-    frame(dt);
+    if (cv.parentNode.clientWidth > 2) frame(dt);
     raf = requestAnimationFrame(loop);
   }
 
@@ -121,10 +124,12 @@
     var fu = follow === 'leader' ? tg.leader : follow === 'last' ? tg.last : (pos[follow] ? follow : tg.leader);
     info = { uid: fu, leader: tg.leader, last: tg.last, count: tg.ids.length, lobby: lobby };
     var worldW = lv.W * TS, target;
-    if (lobby && !tg.ids.some(function (u) { return pos[u].x > DOOR_X * TS + 20; })) target = 0;
-    else if (fu) target = pos[fu].x + 8 - viewW * 0.42;
+    if (lobby && !tg.ids.some(function (u) { return pos[u].x > DOOR_X * TS + 20; })) target = -1e6;
+    else if (fu) target = pos[fu].x + 8 - viewW * (use3d ? 0.38 : 0.42);
     else target = camX;
-    target = Math.max(0, Math.min(Math.max(0, worldW - viewW), target));
+    var lo = use3d ? Math.min(0, ((DOOR_X + 1) * TS - viewW) / 2) : 0;
+    target = Math.max(lo, Math.min(Math.max(lo, worldW - viewW + (use3d ? 3 * TS : 0)), target));
+    if (Math.abs(target - camX) > viewW * 2.5) camX = target;   // เปลี่ยนคนที่ตามซึ่งอยู่ไกล: ตัดภาพไปเลย
     camX += (target - camX) * Math.min(1, dt * 10);
 
     // ศัตรู เหรียญ กล่องคำถาม: ถ้าครูกำลังดูคนที่ส่งสถานะด่านจริงมา ใช้ของจริง ไม่งั้นแสดงเป็นภาพประกอบ
@@ -164,17 +169,19 @@
 
     // ---- วาด ----
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#efeaff'; ctx.fillRect(0, cssH - reserve, cssW, reserve);
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.fillStyle = '#dfe8e2'; ctx.fillRect(0, cssH - reserve, cssW, reserve);
+    var msg = meta.status === 'ended' ? 'จบเกมแล้ว' : lobby ? (meta.startAt ? 'เตรียมตัว…' : 'รอครูกดเริ่มเกม…') : 'ไปกันเลย!';
+    var cpIdx = fu && players[fu] && players[fu].cp !== undefined ? players[fu].cp : -1;
+    if (use3d) { draw3d(dt, players, fu, tg, msg, cpIdx); drawMini(players, fu, tg); drawLive(fu); return; }
+    camX = Math.max(0, camX); ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     Render.background(ctx, camX, viewW, time);
     ctx.save();
     ctx.translate(-Math.round(camX * 2) / 2, 0);
-    var msg = meta.status === 'ended' ? 'จบเกมแล้ว' : lobby ? (meta.startAt ? 'เตรียมตัว…' : 'รอครูกดเริ่มเกม…') : 'ไปกันเลย!';
     Render.room(ctx, camX, msg, time);
     Render.tiles(ctx, lv, camX, viewW, time, null);
     Render.door(ctx, doorAnim);
-    var cpIdx = fu && players[fu] && players[fu].cp !== undefined ? players[fu].cp : -1;
     Render.flags(ctx, lv, camX, viewW, time, cpIdx, false);
     Render.coins(ctx, lv, camX, viewW, time);
     Render.enemies(ctx, lv, camX, viewW, time);
@@ -192,10 +199,30 @@
     var w = ctx.measureText(txt).width + 16;
     var py = cssH - reserve - 26;
     ctx.fillStyle = 'rgba(255,255,255,.85)'; Render.rr(ctx, 8, py, w, 20, 10); ctx.fill();
-    ctx.fillStyle = mirror ? '#e0405f' : '#9a93c8'; ctx.fillText(txt, 16, py + 14);
+    ctx.fillStyle = mirror ? '#e0405f' : '#5a6b62'; ctx.fillText(txt, 16, py + 14);
   }
 
   function animName(a) { return a === 2 ? 'jump' : a === 3 ? 'ask' : a === 1 ? (Math.floor(time / 0.11) % 2 ? 'walk1' : 'walk2') : 'idle'; }
+
+  function avOf(av, id) { return Avatar.valid(av) ? av : Avatar.fallback(id); }
+  var NET = ['idle', 'walk', 'jump', 'ask', 'idle'];
+  function draw3d(dt, players, fu, tg, msg, cpIdx) {
+    var list = [], lab = [];
+    tg.ids.forEach(function (u) {
+      var g = pos[u]; if (g.a === 4) return; var sp = dt > 0 ? Math.abs(g.x - (g.ox === undefined ? g.x : g.ox)) / dt : 0; g.ox = g.x; g.sp = (g.sp || 0) + (Math.min(400, sp) - (g.sp || 0)) * Math.min(1, dt * 8);
+      var vy = dt > 0 ? (g.y - (g.oy === undefined ? g.y : g.oy)) / dt : 0; g.oy = g.y; g.svy = (g.svy || 0) + (Math.max(-600, Math.min(600, vy)) - (g.svy || 0)) * Math.min(1, dt * 12);
+      var z = u === fu ? 0 : -0.45 - (Level.hashStr(u) % 7) * 0.13, a = NET[g.a] || 'idle'; if (a === 'idle' && g.sp > 40) a = 'walk';
+      list.push({ id: u, x: g.x, y: g.y, h: 22, f: g.f, a: a, vx: Math.max(60, g.sp), vy: g.svy, av: players[u].av, hi: u === fu, z: z });
+      if (g.x > camX - 40 && g.x < camX + viewW + 40) lab.push([u, g, z]);
+    });
+    World3D.draw({ cx: camX + viewW / 2, fy: fu && !lobbyNow ? pos[fu].y + 22 : GY * TS, dt: dt, time: time, door: doorAnim, msg: msg, cp: cpIdx, finished: false, bump: null, players: list });
+    var many = lab.length > 14; lab.sort(function (a, b) { return (a[0] === fu ? 1 : 0) - (b[0] === fu ? 1 : 0); });
+    lab.forEach(function (l) {
+      var u = l[0], g = l[1], q = World3D.project(g.x + 8, g.y + 22 - 41, l[2]), strong = u === fu;
+      if (!many || strong || u === tg.leader) Render.tag(ctx, (u === tg.leader ? '⭐ ' : '') + players[u].name, q.x, q.y - 4, strong ? 15 : 12, strong);
+      if (g.a === 3) Render.think(ctx, q.x + 20, q.y - 30);
+    });
+  }
 
   function drawPlayers(players, fu, tg) {
     var vis = tg.ids.filter(function (u) { var g = pos[u]; return g.a !== 4 && g.x > camX - 40 && g.x < camX + viewW + 40; });
@@ -203,7 +230,7 @@
     vis.sort(function (a, b) { return (a === fu ? 1 : 0) - (b === fu ? 1 : 0) || pos[a].y - pos[b].y; });
     vis.forEach(function (u) {
       var g = pos[u], p = players[u];
-      Render.playerSprite(ctx, lv, p.color, p.hat, g.x, g.y, 16, 22, g.f, animName(g.a), 1);
+      Render.playerSprite(ctx, lv, avOf(p.av, u), g.x, g.y, 16, 22, g.f, animName(g.a), 1);
       if (g.a === 3) Render.bubble(ctx, g.x + 8, g.y - 30);
       var strong = u === fu;
       if (!many || strong || u === tg.leader) Render.label(ctx, (u === tg.leader ? '⭐ ' : '') + p.name, g.x + 8, g.y - 14, strong ? 9 : 8, strong);
@@ -220,23 +247,23 @@
     var mx = 14, mw = cssW - 28, mh = mapH, my = cssH - mh - 10;
     var ww = lv.W * TS, sx = mw / ww;
     ctx.fillStyle = 'rgba(255,255,255,.9)'; Render.rr(ctx, mx - 8, my - 8, mw + 16, mh + 16, 14); ctx.fill();
-    ctx.strokeStyle = 'rgba(160,150,220,.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(40,80,58,.25)'; ctx.lineWidth = 1; ctx.stroke();
     var laneY = my + mh * 0.62, laneH = Math.max(7, mh * 0.16);
     // เส้นทาง (หลุมเป็นช่องว่าง)
     for (var px = 0; px < mw; px += 2) {
       var tx = Math.floor((px / sx) / TS), g = lv.tiles[GY * lv.rowW + tx];
       if (tx > DOOR_X + 1 && g !== T.GROUND) continue;
-      ctx.fillStyle = tx <= DOOR_X ? '#ffe7c9' : '#bfeccb'; ctx.fillRect(mx + px, laneY, 2.2, laneH);
+      ctx.fillStyle = tx <= DOOR_X ? '#d9c3a0' : '#8fc49f'; ctx.fillRect(mx + px, laneY, 2.2, laneH);
     }
     ctx.fillStyle = 'rgba(0,0,0,.06)'; ctx.fillRect(mx, laneY + laneH - 2, mw, 2);
     // กล่องคำถาม
     lv.qblocks.forEach(function (q) { ctx.fillStyle = '#ffcf4a'; ctx.fillRect(mx + q.tx * TS * sx - 1.5, laneY - 6, 3, 4); });
     // ธงเช็คพอยต์
-    lv.checkpoints.forEach(function (c) { ctx.fillStyle = '#c3b6f5'; ctx.fillRect(mx + c.tx * TS * sx, laneY - 9, 1.2, 9); });
+    lv.checkpoints.forEach(function (c) { ctx.fillStyle = '#8fa99a'; ctx.fillRect(mx + c.tx * TS * sx, laneY - 9, 1.2, 9); });
     ctx.font = '700 12px ' + Render.FONT; ctx.textAlign = 'center';
     ctx.fillText('🏰', mx + lv.castleX * sx, laneY + 2); ctx.fillText('🏫', mx + 10, laneY + 2);
     // กรอบมุมมองกล้อง
-    ctx.strokeStyle = '#8a7ce0'; ctx.lineWidth = 1.6; Render.rr(ctx, mx + camX * sx, laneY - 14, Math.max(8, viewW * sx), laneH + 22, 3); ctx.stroke();
+    ctx.strokeStyle = '#1f7a4c'; ctx.lineWidth = 1.6; Render.rr(ctx, mx + camX * sx, laneY - 14, Math.max(8, viewW * sx), laneH + 22, 3); ctx.stroke();
     // ผู้เล่น
     dots = [];
     tg.ids.forEach(function (u) {
@@ -249,7 +276,7 @@
     });
     if (tg.leader && pos[tg.leader]) {
       var lx = mx + pos[tg.leader].x * sx;
-      ctx.font = '700 11px ' + Render.FONT; ctx.fillStyle = '#6b5fc0'; ctx.textAlign = 'center';
+      ctx.font = '700 11px ' + Render.FONT; ctx.fillStyle = '#2c3f35'; ctx.textAlign = 'center';
       ctx.fillText('👑', lx, laneY - 31);
     }
   }
@@ -258,8 +285,8 @@
     var r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, best = null, bd = 14 * 14;
     dots.forEach(function (d) { var dd = (d.x - x) * (d.x - x) + (d.y - y) * (d.y - y); if (dd < bd) { bd = dd; best = d.uid; } });
     if (!best) {   // คลิกที่ตัวละครในฉาก
-      var wx = x / scale + camX, wy = y / scale;
-      Object.keys(pos).forEach(function (u) { var g = pos[u]; var dd = (g.x + 8 - wx) * (g.x + 8 - wx) + (g.y + 10 - wy) * (g.y + 10 - wy); if (dd < 22 * 22 && dd < bd) { bd = dd; best = u; } });
+      var w3 = use3d ? World3D.unproject(x, y) : null, wx = w3 ? w3.x : x / scale + camX, wy = w3 ? w3.y : y / scale;
+      Object.keys(pos).forEach(function (u) { var g = pos[u]; var dd = (g.x + 8 - wx) * (g.x + 8 - wx) + (g.y + 4 - wy) * (g.y + 4 - wy); if (dd < 26 * 26 && dd < bd) { bd = dd; best = u; } });
     }
     if (best) { follow = best; if (Spectate.onPick) Spectate.onPick(best); }
   }

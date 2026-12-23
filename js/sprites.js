@@ -1,11 +1,10 @@
 /* ============================================================
  * ภาพทั้งหมดวาดด้วยโค้ด (ไม่ใช้ไฟล์รูป) สไตล์ 3 มิติโทนพาสเทล
  * วาดที่ความละเอียด K เท่า แล้วย่อลงตอนแสดง จึงคมและมีไล่เฉดสี
- *   Sprites.player(color, hat) -> {idle:[R,L], walk1:[R,L], walk2:[R,L], jump:[R,L], ask:[R,L]}  (24×36)
+ *   Sprites.player(av)         -> {idle:[R,L], walk1:[R,L], …}  (24×36) ใช้เมื่อเครื่องเปิด WebGL ไม่ได้
  *   Sprites.tiles()            -> ช่องตารางและเหรียญ (24×24 / 16×16)
  *   Sprites.enemy(kind)        -> {w1, w2, flat}  (24×20)
  *   Sprites.deco()             -> {cloud:[], mol:[], bush, flower:[], mush}
- *   Sprites.avatarCanvas(color, hat, size) -> canvas สำหรับหน้าเมนู
  *   Sprites.blit(ctx, img, x, y) -> วาดภาพด้วยขนาดตามหน่วยของเกม
  * ============================================================ */
 (function () {
@@ -27,7 +26,6 @@
 
   /* ---------- สี ---------- */
   var COLORS = ['#ff8fa8', '#ffc66e', '#7fdca0', '#7cc8ff', '#b4a0ff', '#ffa8e6', '#6fe3d0', '#ffb18a', '#c6e86f', '#d3d9ea'];
-  var HATS = 7;
   function parse(hex) { var n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   function hx(v) { return ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2); }
   function lighten(hex, amt) {
@@ -52,103 +50,30 @@
   function rnd(seed) { var a = seed; return function () { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 
   /* ============================================================
-   *  ผู้เล่น: ขวดทดลองสีพาสเทล (24×36 ช่อง ส่วนหมวดอยู่สูง 10 ช่องบนสุด)
+   *  ผู้เล่น: ตัวคนแบบ 2 มิติ (ใช้เฉพาะเครื่องที่เปิด WebGL ไม่ได้) สีตามชุดที่เลือกใน avatar.js
    * ============================================================ */
-  var HAT_H = 10;
-  function flaskPath(x) {
-    x.beginPath();
-    x.moveTo(9, 12); x.lineTo(9, 17.5);
-    x.bezierCurveTo(9, 21, 2.8, 22.8, 2.8, 28);
-    x.bezierCurveTo(2.8, 31.6, 5.4, 32.8, 8, 32.8);
-    x.lineTo(16, 32.8);
-    x.bezierCurveTo(18.6, 32.8, 21.2, 31.6, 21.2, 28);
-    x.bezierCurveTo(21.2, 22.8, 15, 21, 15, 17.5);
-    x.lineTo(15, 12); x.closePath();
-  }
-  function drawHat(x, hat, color) {
-    var c1 = mix(color, '#ffffff', 0.15), c0 = lighten(color, -0.18);
-    if (hat === 1) {            // หมวกไหมพรม
-      x.beginPath(); x.moveTo(7.6, 10.4); x.bezierCurveTo(7.6, 3.6, 16.4, 3.6, 16.4, 10.4); x.closePath();
-      x.fillStyle = vg(x, 4, 10.4, c1, c0); x.fill(); x.strokeStyle = lighten(color, -0.35); x.lineWidth = 0.7; x.stroke();
-      rr(x, 7, 8.4, 10, 2.8, 1.4); x.fillStyle = '#ffffff'; x.fill(); x.stroke();
-      circ(x, 12, 4.1, 2.1, '#ffffff'); x.stroke(); circ(x, 11.3, 3.5, 0.7, 'rgba(255,200,220,.9)');
-    } else if (hat === 2) {     // เสาอากาศ
-      x.strokeStyle = '#8c93c9'; x.lineWidth = 1.1; x.beginPath(); x.moveTo(12, 11); x.lineTo(12, 4.4); x.stroke();
-      circ(x, 12, 3.2, 2.6, vg(x, 0.6, 5.8, '#ffc0d0', '#ff7f9f')); x.strokeStyle = '#d65f82'; x.lineWidth = 0.7; x.stroke();
-      circ(x, 11.1, 2.3, 0.8, 'rgba(255,255,255,.9)');
-    } else if (hat === 3) {     // มงกุฎ
-      x.beginPath(); x.moveTo(7.4, 10.6); x.lineTo(7, 4.6); x.lineTo(9.8, 7.2); x.lineTo(12, 3.4); x.lineTo(14.2, 7.2); x.lineTo(17, 4.6); x.lineTo(16.6, 10.6); x.closePath();
-      x.fillStyle = vg(x, 3, 10.6, '#fff0a0', '#ffc83d'); x.fill(); x.strokeStyle = '#d99a12'; x.lineWidth = 0.7; x.stroke();
-      circ(x, 12, 8.4, 1, '#ff8fb0'); circ(x, 9.2, 9, 0.7, '#8fd8ff'); circ(x, 14.8, 9, 0.7, '#9fe8b0');
-    } else if (hat === 4) {     // หมวกปาร์ตี้
-      x.beginPath(); x.moveTo(12, 0.8); x.lineTo(7.6, 10.6); x.lineTo(16.4, 10.6); x.closePath();
-      x.fillStyle = hg(x, 7, 17, [[0, '#ffc2ec'], [0.5, '#ff9fd8'], [1, '#e87cbf']]); x.fill(); x.strokeStyle = '#c95fa3'; x.lineWidth = 0.7; x.stroke();
-      x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 1; x.beginPath(); x.moveTo(9.4, 6.8); x.lineTo(14.6, 6.8); x.moveTo(8.5, 9); x.lineTo(15.5, 9); x.stroke();
-      circ(x, 12, 1.2, 1.5, '#fff1a8');
-    } else if (hat === 5) {     // โบว์
-      x.fillStyle = vg(x, 5, 11, '#ffb0cf', '#ff7fae'); x.strokeStyle = '#d65f92'; x.lineWidth = 0.7;
-      x.beginPath(); x.moveTo(12, 8.2); x.lineTo(5.6, 4.6); x.lineTo(5.6, 11); x.closePath(); x.fill(); x.stroke();
-      x.beginPath(); x.moveTo(12, 8.2); x.lineTo(18.4, 4.6); x.lineTo(18.4, 11); x.closePath(); x.fill(); x.stroke();
-      circ(x, 12, 8.2, 1.9, '#ff8fb8'); x.stroke(); circ(x, 11.5, 7.6, 0.6, 'rgba(255,255,255,.9)');
-    } else if (hat === 6) {     // ต้นอ่อน
-      x.strokeStyle = '#5fb86a'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(12, 11); x.quadraticCurveTo(12, 6, 12, 4.6); x.stroke();
-      ell(x, 8.4, 4.4, 3.6, 1.9, -0.5, vg(x, 2, 7, '#bff5b0', '#6fcf7a')); ell(x, 15.6, 3.6, 3.6, 1.9, 0.5, vg(x, 1.5, 6, '#bff5b0', '#6fcf7a'));
-    }
-  }
-  var FEETY = { idle: [0, 0], walk1: [-1.8, 0.3], walk2: [0.3, -1.8], jump: [-2.4, -2.4], ask: [0, 0] };
+  var FEETY = { idle: [0, 0], walk1: [-3.4, 3.4], walk2: [3.4, -3.4], jump: [-2.6, 3], ask: [0, 0], hurt: [-3, 3], cheer: [-1, 1] };
   var pcache = {};
-  function player(color, hat) {
-    color = color || COLORS[0]; hat = hat || 0;
-    var key = color + '|' + hat;
-    if (pcache[key]) return pcache[key];
-    var out = {};
-    var light = lighten(color, 0.5), mid = color, dark = lighten(color, -0.2);
-    Object.keys(FEETY).forEach(function (name) {
-      var c = mk(24, 36), x = G(c);
-      // เท้า
-      [[8.8, FEETY[name][0]], [15.2, FEETY[name][1]]].forEach(function (f) {
-        rr(x, f[0] - 3, 32 + f[1], 6, 3.8, 1.9); x.fillStyle = vg(x, 32, 36, '#a9b0e6', '#7b82c0'); x.fill();
-        x.strokeStyle = '#656ca8'; x.lineWidth = 0.6; x.stroke();
-        ell(x, f[0] - 0.8, 33.1 + f[1], 1.5, 0.6, 0, 'rgba(255,255,255,.65)');
-      });
-      // ตัวขวด
-      flaskPath(x); x.fillStyle = vg(x, 12, 33, 'rgba(250,253,255,.95)', 'rgba(214,232,247,.95)'); x.fill();
-      // น้ำยา
-      x.save(); flaskPath(x); x.clip();
-      x.fillStyle = vg(x, 21, 33, light, dark, mid); x.fillRect(0, 21.5, 24, 13);
-      ell(x, 12, 21.8, 9.4, 1.5, 0, mix(color, '#ffffff', 0.65));
-      circ(x, 6.2, 29.4, 1, 'rgba(255,255,255,.55)'); circ(x, 18.2, 26.6, 0.8, 'rgba(255,255,255,.5)'); circ(x, 17, 30, 0.55, 'rgba(255,255,255,.5)');
-      x.fillStyle = 'rgba(0,0,0,.07)'; ell(x, 12, 33.6, 10, 2.6, 0, 'rgba(0,0,0,.07)');
-      x.restore();
-      // เส้นขอบแก้ว
-      flaskPath(x); x.strokeStyle = 'rgba(96,108,166,.95)'; x.lineWidth = 1.1; x.stroke();
-      // ขอบปากขวด
-      rr(x, 8, 10.4, 8, 3, 1.5); x.fillStyle = vg(x, 10.4, 13.4, '#ffffff', '#dfeaf7'); x.fill(); x.strokeStyle = 'rgba(96,108,166,.95)'; x.lineWidth = 0.8; x.stroke();
-      // ไฮไลต์แก้ว
-      x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(10.4, 14); x.lineTo(10.4, 17); x.stroke();
-      x.lineWidth = 1.3; x.beginPath(); x.moveTo(4.7, 26.4); x.quadraticCurveTo(4.6, 29.6, 6.6, 30.8); x.stroke();
-      // ใบหน้า
-      var up = name === 'ask' ? -0.7 : 0, big = name === 'jump' ? 0.3 : 0;
-      ell(x, 8.9, 26.2, 1.9 + big, 2.4 + big, 0, '#33385c'); ell(x, 15.1, 26.2, 1.9 + big, 2.4 + big, 0, '#33385c');
-      circ(x, 8.3, 25.2 + up, 0.85, '#ffffff'); circ(x, 14.5, 25.2 + up, 0.85, '#ffffff'); circ(x, 9.5, 27.1, 0.4, 'rgba(255,255,255,.8)'); circ(x, 15.7, 27.1, 0.4, 'rgba(255,255,255,.8)');
-      ell(x, 5.8, 28.6, 1.7, 1.1, 0, 'rgba(255,125,160,.55)'); ell(x, 18.2, 28.6, 1.7, 1.1, 0, 'rgba(255,125,160,.55)');
-      x.strokeStyle = '#33385c'; x.lineWidth = 0.9;
-      if (name === 'jump' || name === 'ask') { ell(x, 12, 29.4, 1.3, name === 'jump' ? 1.5 : 1, 0, '#33385c'); ell(x, 12, 30, 0.8, 0.6, 0, '#ff9fb4'); }
-      else { x.beginPath(); x.arc(12, 28.4, 1.8, 0.2, Math.PI - 0.2); x.stroke(); }
-      drawHat(x, hat, color);
-      out[name] = [c, flip(c)];
+  function player(av) {
+    if (pcache[av]) return pcache[av];
+    var A = window.Avatar, o = A.decode(av), out = {}, sk = A.SKIN[o.skin], hc = A.HAIRC[o.hairC], tc = A.CLOTH[o.topC], bc = A.CLOTH[o.botC], sc = A.CLOTH[o.shoeC], top = A.CAT.top[o.top], bot = A.CAT.bot[o.bot];
+    var dress = top[5] === 'dress', skirt = dress || /pleat|aline|sinh/.test(bot[1]), shortB = dress || bot[5] === 'leg', longS = top[5] === 'lo', legC = shortB ? sk : bc; if (dress) bc = tc;
+    Object.keys(FEETY).forEach(function (n) {
+      var c = mk(24, 36), x = G(c), f = FEETY[n], up = n === 'cheer';
+      function limb(x0, y0, x1, y1, w, col) { x.strokeStyle = lighten(col, -0.28); x.lineWidth = w + 1; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); x.strokeStyle = col; x.lineWidth = w; x.stroke(); }
+      limb(11, 23, 11 + f[0], 32.5, 3, legC); limb(13, 23, 13 + f[1], 32.5, 3, legC);
+      [f[0] + 11, f[1] + 13].forEach(function (fx) { ell(x, fx + 0.9, 34, 2.7, 1.5, 0, sc); x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 0.5; x.stroke(); });
+      limb(9, 15, up ? 5 : 9 - f[0] * 0.8, up ? 7 : 22, 2.4, longS ? tc : sk);
+      x.beginPath(); x.moveTo(9.4, 21); x.lineTo(14.6, 21); x.lineTo(skirt ? 17 : 14.8, skirt ? 28 : 24); x.lineTo(skirt ? 7 : 9.2, skirt ? 28 : 24); x.closePath(); x.fillStyle = vg(x, 21, 28, bc, lighten(bc, -0.2)); x.fill();
+      rr(x, 8.6, 13, 6.8, 9.4, 2.4); x.fillStyle = vg(x, 13, 22, lighten(tc, 0.12), lighten(tc, -0.15)); x.fill(); x.strokeStyle = 'rgba(0,0,0,.25)'; x.lineWidth = 0.5; x.stroke();
+      limb(14.6, 15, n === 'ask' ? 15.5 : up ? 19 : 14.6 + f[0] * 0.8, n === 'ask' ? 11 : up ? 7 : 22, 2.4, longS ? tc : sk);
+      circ(x, 12, 8.2, 4.7, hc); ell(x, 12.8, 8.8, 3.9, 4.1, 0, sk); x.beginPath(); x.arc(12, 7.6, 4.7, Math.PI * 1.02, Math.PI * 1.95); x.closePath(); x.fillStyle = hc; x.fill();
+      if (o.g) { x.beginPath(); x.ellipse(8, 10.5, 1.9, 4.6, 0.12, 0, 6.2832); x.fill(); }
+      circ(x, 12.6, 9, 0.6, '#1d1510'); circ(x, 15.2, 9, 0.6, '#1d1510');
+      if (o.hat) { x.fillStyle = o.hat === 4 || o.hat === 5 ? '#d9b878' : A.CLOTH[o.hatC]; x.beginPath(); x.arc(12, 6.2, 4.6, Math.PI, 0); x.closePath(); x.fill(); x.fillRect(o.hat === 1 ? 11 : 5.5, 5.6, o.hat === 1 ? 8 : 13, 1.4); }
+      out[n] = [c, flip(c)];
     });
-    pcache[key] = out;
-    return out;
-  }
-  function avatarCanvas(color, hat, size) {
-    var f = player(color, hat).idle[0];
-    var c = document.createElement('canvas'); c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
-    var x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
-    var s = (size * 2) / f.height * 0.94, w = f.width * s, h = f.height * s;
-    x.fillStyle = 'rgba(120,110,190,.18)'; x.beginPath(); x.ellipse(size, size * 2 - 5, w * 0.36, 5, 0, 0, 6.2832); x.fill();
-    x.drawImage(f, (size * 2 - w) / 2, (size * 2 - h) / 2 - 2, w, h);
-    return c;
+    pcache[av] = out; return out;
   }
 
   /* ============================================================
@@ -348,5 +273,5 @@
     return d;
   }
 
-  window.Sprites = { player: player, tiles: tiles, enemy: enemy, deco: deco, avatarCanvas: avatarCanvas, blit: blit, K: K, COLORS: COLORS, HATS: HATS, HAT_H: HAT_H, lighten: lighten, mix: mix };
+  window.Sprites = { player: player, tiles: tiles, enemy: enemy, deco: deco, blit: blit, K: K, COLORS: COLORS, lighten: lighten, mix: mix };
 })();

@@ -6,7 +6,7 @@
  *   roomIndex/{code}                         รายการห้องสำหรับหน้าครู
  *   rooms/{code}/meta                        ตั้งค่าห้อง (โหมด เวลา ข้อสอบ seed สถานะ startAt endAt)
  *   rooms/{code}/players/{uid}               ข้อมูลผู้เล่นเต็ม (หน้าครูฟังโหนดนี้)
- *   rooms/{code}/prof/{uid}                  ชื่อ ห้อง สี หมวก (เขียนครั้งเดียว นักเรียนฟังโหนดนี้)
+ *   rooms/{code}/prof/{uid}                  ชื่อ ห้อง สีจุด ชุดที่แต่ง av (เขียนครั้งเดียว นักเรียนฟังโหนดนี้)
  *   rooms/{code}/live/{uid}                  "คะแนน,ความคืบหน้า%,เวลาเข้าเส้นชัย" (สั้น ๆ ประหยัดข้อมูล)
  *   rooms/{code}/pos/{uid}                   ตำแหน่งในด่าน "x,y,ทิศ,ท่า" (โหมดเล่นรวมกัน)
  *   rooms/{code}/answers/{uid}/{qid}         ผลตอบรายข้อ {c:1|0, ms}
@@ -35,10 +35,21 @@
   function rint(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
   function mmss(ms) { ms = Math.max(0, Math.round(ms / 1000)); return Math.floor(ms / 60) + ':' + ('0' + (ms % 60)).slice(-2); }
   function show(id) {
-    ['scrHome', 'scrJoin', 'scrTLogin', 'scrTHome', 'scrBank', 'scrTRoom', 'scrGame', 'scrResult'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
-    document.body.classList.toggle('ingame', id === 'scrGame');
-    document.documentElement.classList.toggle('ingame', id === 'scrGame');
+    ['scrHome', 'scrJoin', 'scrDress', 'scrTLogin', 'scrTHome', 'scrBank', 'scrTRoom', 'scrGame', 'scrResult'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+    var full = id === 'scrGame' || id === 'scrDress';
+    document.body.classList.toggle('ingame', full);
+    document.documentElement.classList.toggle('ingame', full);
+    homeScene(id === 'scrHome');
     if (window.Viewport) Viewport.settle();
+  }
+  // ฉากหลังหน้าแรก: ตัวละครสามมิติในชุดต่าง ๆ (สุ่มจากชุดสำเร็จ)
+  var homeOn = false;
+  function homeScene(on) {
+    if (on === homeOn || !(window.World3D && World3D.supported())) return;
+    homeOn = on;
+    if (!on) { World3D.stageStop(); return; }
+    var idx = Avatar.PRESETS.map(function (_, i) { return i; }).sort(function () { return Math.random() - 0.5; }), wide = window.innerWidth > window.innerHeight;
+    World3D.stage($('homeStage'), { list: idx.slice(0, wide ? 4 : 3).map(function (i) { return Avatar.PRESETS[i][1]; }), dx: wide ? 0.95 : 0.78, mode: 'home', vh: wide ? 2.95 : 2.5, fy: wide ? 0.41 : -0.05, ox: wide ? 0.17 : 0 });
   }
   function modal(html, btns) {
     $('modalBody').innerHTML = html;
@@ -85,17 +96,9 @@
   /* ============================================================
    *  หน้าแรก / นักเรียนเข้าห้อง
    * ============================================================ */
-  var J = { code: null, meta: null, color: null, hat: 0 };
+  var J = { code: null, meta: null, av: null };
 
-  function rollAvatar() {
-    J.color = Sprites.COLORS[rint(0, Sprites.COLORS.length - 1)];
-    J.hat = rint(0, Sprites.HATS - 1);
-    var box = $('joinAvatar'); box.innerHTML = '';
-    box.appendChild(Sprites.avatarCanvas(J.color, J.hat, 72));
-  }
   function initHome() {
-    var lg = $('homeAvatar'); lg.innerHTML = '';
-    lg.appendChild(Sprites.avatarCanvas(Sprites.COLORS[rint(0, 9)], rint(1, 6), 84));
     if (DB.mode === 'local') $('modeNote').textContent = DB.hasConfig
       ? '⚠ เชื่อมต่อ Firebase ไม่ได้ (ตรวจอินเทอร์เน็ต หรือเครือข่ายโรงเรียนอาจบล็อก gstatic.com) ตอนนี้เป็นโหมดทดลองในเครื่อง เล่นข้ามเครื่องไม่ได้'
       : '⚠ โหมดทดลองในเครื่อง: ยังไม่ได้ใส่ค่า Firebase ใช้ได้เฉพาะในเบราว์เซอร์นี้ (เปิดหลายแท็บเพื่อลองเล่นได้)';
@@ -116,7 +119,6 @@
       $('joinInfo').textContent = (meta.title ? meta.title + ' · ' : '') + (meta.mode === 'solo' ? 'เล่นแยก' : 'เล่นรวมกัน') + ' · ' + meta.nq + ' ข้อ · ' + meta.dur + ' นาที';
       var prof = {}; try { prof = JSON.parse(localStorage.getItem('mario_profile') || '{}'); } catch (e) { }
       $('inName').value = prof.name || ''; $('inCls').value = prof.cls || ''; $('inNo').value = prof.no || '';
-      rollAvatar();
       $('joinErr').classList.add('hidden');
       show('scrJoin');
     });
@@ -132,6 +134,13 @@
     var code = J.code, key = 'mario_uid_' + code;
     var uid = DB.uid || localStorage.getItem(key);   // Firebase: ใช้ uid จากการล็อกอินแบบไม่ระบุตัวตน (กฎฐานข้อมูลบังคับ)
     if (!uid) { uid = 'u' + Math.random().toString(36).slice(2, 10); localStorage.setItem(key, uid); }
+    if (!J.av) {   // เลือกเครื่องแต่งกายก่อน แล้วค่อยเข้าห้อง
+      $('dressName').textContent = name;
+      show('scrDress');
+      Dress.open({ av: Dress.saved(), onBack: function () { show('scrJoin'); }, onDone: function (av) { J.av = av; doJoin(); J.av = null; } });
+      return;
+    }
+    var av = J.av, color = Avatar.dotColor(av);
     enterFull();
     DB.get('rooms/' + code + '/meta').then(function (meta) {
       if (!meta || meta.status === 'ended') { toast('ห้องนี้จบเกมแล้ว'); show('scrHome'); return; }
@@ -139,12 +148,12 @@
         var rec;
         if (old) {
           rec = old; rec.name = name; rec.cls = cls; rec.no = no; rec.on = 1;
-          J.color = old.color || J.color; J.hat = old.hat !== undefined ? old.hat : J.hat;
+          rec.av = av; rec.color = color; delete rec.hat;
         } else {
-          rec = { name: name, cls: cls, no: no, color: J.color, hat: J.hat, joinedAt: DB.now(), score: 0, lives: meta.lives, coins: 0, correct: 0, wrong: 0, prog: 0, fin: 0, deaths: 0, cp: -1, st: 'lobby', on: 1 };
+          rec = { name: name, cls: cls, no: no, color: color, av: av, joinedAt: DB.now(), score: 0, lives: meta.lives, coins: 0, correct: 0, wrong: 0, prog: 0, fin: 0, deaths: 0, cp: -1, st: 'lobby', on: 1 };
         }
         if (meta.mode === 'solo' && !rec.t0) rec.t0 = DB.now() + 4000;
-        DB.set('rooms/' + code + '/prof/' + uid, { name: rec.name, cls: rec.cls, color: rec.color, hat: rec.hat });
+        DB.set('rooms/' + code + '/prof/' + uid, { name: rec.name, cls: rec.cls, color: rec.color, av: rec.av });
         DB.set('rooms/' + code + '/live/' + uid, liveStr(rec));
         DB.set('rooms/' + code + '/players/' + uid, rec).then(function () {
           DB.onDisconnect('rooms/' + code + '/players/' + uid + '/on', 0);
@@ -186,7 +195,7 @@
       S.cfg = { startAt: together ? meta.startAt : rec.t0, endAt: together ? meta.endAt : (rec.t0 + meta.dur * 60000), lives: meta.lives, penalty: meta.penalty, share: together };
 
       Game.start({
-        canvas: $('cv'), cfg: S.cfg, level: lv, me: { uid: uid, name: rec.name, color: rec.color, hat: rec.hat }, restore: restore,
+        canvas: $('cv'), cfg: S.cfg, level: lv, me: { uid: uid, name: rec.name, color: rec.color, av: rec.av }, restore: restore,
         hooks: {
           now: function () { return DB.now(); },
           onAsk: function (idx) { onAsk(idx); },
@@ -233,8 +242,8 @@
   function pl(k) { return S.players[k] || (S.players[k] = { score: 0, prog: 0, fin: 0 }); }
   function onProf(k, v) {
     if (!S || !v) return;
-    var p = pl(k); p.name = v.name; p.cls = v.cls; p.color = v.color; p.hat = v.hat;
-    if (k !== S.uid && S.cfg && S.cfg.share) Game.setGhost(k, { name: v.name, color: v.color, hat: v.hat });
+    var p = pl(k); p.name = v.name; p.cls = v.cls; p.color = v.color; p.av = v.av;
+    if (k !== S.uid && S.cfg && S.cfg.share) Game.setGhost(k, { name: v.name, color: v.color, av: v.av });
     S.resDirty = true;
   }
   function onLive(k, v) {
@@ -377,13 +386,40 @@
   /* ============================================================
    *  ปุ่มควบคุมบนจอสัมผัส
    * ============================================================ */
-  function bindBtn(el, key) {
-    function on(e) { e.preventDefault(); try { el.releasePointerCapture(e.pointerId); } catch (x) { } Game.setKey(key, true); el.classList.add('on'); }
-    function off(e) { e.preventDefault(); Game.setKey(key, false); el.classList.remove('on'); }
-    el.addEventListener('pointerdown', on);
-    el.addEventListener('pointerenter', function (e) { if (e.buttons > 0 || e.pressure > 0) on(e); });
-    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
-    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  // อ่านจากนิ้วทุกนิ้วที่แตะอยู่จริงทุกครั้งที่มีการเปลี่ยนแปลง (ไม่ผูกกับขอบปุ่ม)
+  //   ครึ่งซ้ายของจอ = เดิน (ใกล้ปุ่มไหนนับเป็นปุ่มนั้น เลื่อนนิ้วสลับซ้าย/ขวาได้โดยไม่ต้องยก)  ครึ่งขวา = กระโดด
+  //   กดสองข้างพร้อมกันได้เสมอ และนิ้วเลื่อนออกนอกวงกลมปุ่มแล้วไม่หลุด
+  function bindPad(box) {
+    var held = {}, IDS = { left: 'btnL', right: 'btnR', jump: 'btnJ' };
+    function zone(x, y) {
+      var r = box.getBoundingClientRect(), hud = $('btnFull').getBoundingClientRect(), top = Math.max(r.top + r.height * 0.24, (hud.bottom || r.top + 40) + 6);
+      if (y < top) return null;
+      if (x > r.left + r.width * 0.5) return 'jump';
+      var a = $('btnL').getBoundingClientRect(), b = $('btnR').getBoundingClientRect();
+      return x < (a.right + b.left) / 2 ? 'left' : 'right';
+    }
+    function apply(z) { Object.keys(IDS).forEach(function (k) { Game.setKey(k, !!z[k]); $(IDS[k]).classList.toggle('on', !!z[k]); }); }
+    function sync(e) {
+      if (e.target && e.target.closest && e.target.closest('.hbtn')) return;   // ปุ่มเสียง/เต็มจอ กดได้ตามปกติ
+      if (e.cancelable) e.preventDefault();
+      var z = {}, now = {}, i, t;
+      for (i = 0; i < e.touches.length; i++) {
+        t = e.touches[i]; var k = held[t.identifier];
+        if (k === undefined) k = zone(t.clientX, t.clientY);
+        else if (k === 'left' || k === 'right') { var k2 = zone(t.clientX, t.clientY); if (k2 === 'left' || k2 === 'right') k = k2; }   // นิ้วเดินเลื่อนสลับข้างได้ แต่ไม่กลายเป็นกระโดด
+        now[t.identifier] = k; if (k) z[k] = 1;
+      }
+      // แตะกระโดดซ้ำด้วยอีกนิ้วทั้งที่นิ้วแรกยังไม่ยก ก็นับเป็นกระโดดอีกครั้ง
+      if (e.type === 'touchstart' && held._j) for (i = 0; i < e.changedTouches.length; i++) if (now[e.changedTouches[i].identifier] === 'jump') Game.pressJump();
+      held = now; held._j = z.jump; apply(z);
+    }
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (n) { box.addEventListener(n, sync, { passive: false }); });
+    // เมาส์ (คอมพิวเตอร์)
+    var mk = null;
+    Object.keys(IDS).forEach(function (k) { $(IDS[k]).addEventListener('mousedown', function (e) { e.preventDefault(); mk = k; var z = {}; z[k] = 1; apply(z); }); });
+    window.addEventListener('mouseup', function () { if (mk) { mk = null; apply({}); } });
+    window.addEventListener('blur', function () { held = {}; apply({}); });
+    box.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
   /* ============================================================
@@ -960,7 +996,6 @@
     $('btnGoJoin').onclick = goJoin;
     $('inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') goJoin(); });
     $('btnTeacher').onclick = goTeacher;
-    $('btnReroll').onclick = rollAvatar;
     $('btnJoin').onclick = doJoin;
     $('btnJoinBack').onclick = function () { show('scrHome'); };
     $('btnTLogin').onclick = doTLogin;
@@ -1019,7 +1054,7 @@
     $('btnFull').onclick = toggleFull;
     // iPhone (Chrome/Safari) ไม่รองรับโหมดเต็มจอของหน้าเว็บ → ซ่อนปุ่มที่กดแล้วไม่เกิดอะไร
     if (!document.documentElement.requestFullscreen) $('btnFull').classList.add('hidden');
-    bindBtn($('btnL'), 'left'); bindBtn($('btnR'), 'right'); bindBtn($('btnJ'), 'jump');
+    bindPad($('scrGame'));
     window.addEventListener('beforeunload', function () { if (S) { try { DB.update('rooms/' + S.code + '/players/' + S.uid, { on: 0 }); } catch (e) { } } });
     DB.ready.then(initHome, function (e) {
       show('scrHome');
