@@ -345,7 +345,13 @@ table.tb th{background:#e8eeea}table.tb th,table.tb td{border-bottom:1px solid #
 .stage3d .flat{height:88%;display:block;margin:4% auto}
 .dtop{position:absolute;top:calc(8px + var(--sat));left:calc(10px + var(--sal));right:calc(10px + var(--sar));display:flex;justify-content:space-between;align-items:center;pointer-events:none;z-index:2}
 .dtop .btn{pointer-events:auto}.dtop b{font-family:var(--fh);color:#fff;font-size:18px;text-shadow:0 1px 4px rgba(8,28,44,.8)}
-.dhint{position:absolute;left:0;right:0;top:calc(46% - 34px);text-align:center;color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.75);pointer-events:none;z-index:2}
+.dhint{position:absolute;left:0;right:0;top:calc(46% - 82px);text-align:center;color:#fff;font-size:13px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.75);pointer-events:none;z-index:2}
+/* ปุ่มสลับชาย/หญิง ลอยบนเวที */
+.dsex{position:absolute;left:0;right:0;top:calc(46% - 56px);display:flex;justify-content:center;z-index:2;pointer-events:none}
+.dsex button{pointer-events:auto;min-width:104px;padding:9px 18px;font-family:var(--fh);font-size:17px;font-weight:600;color:#fff;background:rgba(14,30,22,.68);border:1px solid rgba(255,255,255,.35);cursor:pointer}
+.dsex button:first-child{border-radius:11px 0 0 11px;border-right:0}.dsex button:last-child{border-radius:0 11px 11px 0}
+.dsex button.on{background:linear-gradient(#2d9360,#1b6b42);border-color:#8fd0ab}
+.dsex button:focus-visible{outline:3px solid #e2a728;outline-offset:2px}
 .dpanel{grid-row:2;background:#fff;display:flex;flex-direction:column;min-height:0;padding:10px 12px calc(10px + var(--sab));box-shadow:0 -8px 28px rgba(12,32,20,.22);z-index:1}
 .dtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:none;margin:0 -12px;padding:0 12px 8px}
 .dtabs::-webkit-scrollbar{display:none}
@@ -369,7 +375,7 @@ table.tb th{background:#e8eeea}table.tb th,table.tb td{border-bottom:1px solid #
 @media(orientation:landscape){
   .screen.dress{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,44%) minmax(0,56%)}
   .dpanel{grid-row:1;grid-column:2;padding-right:calc(12px + var(--sar));box-shadow:-8px 0 28px rgba(12,32,20,.22)}
-  .dtop{right:56%}.dhint{top:auto;bottom:12px;right:56%}
+  .dtop{right:56%}.dsex{top:auto;bottom:12px;right:56%}.dhint{top:auto;bottom:64px;right:56%}
 }
 @media(orientation:landscape) and (max-height:460px){.dtab{padding:6px 10px;font-size:13px}.dpanel .btn.big{padding:9px;font-size:16px}.dsw{width:27px;height:27px}}
 
