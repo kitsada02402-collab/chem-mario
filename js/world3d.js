@@ -367,7 +367,7 @@
   function stageFrame(S, dt) {
     var w = S.h.clientWidth, h = S.h.clientHeight; if (w < 2 || h < 2) return; if (w !== W || h !== Hh || S.dp !== dpr) { S.dp = dpr; size(w, h); } uT.value = S.t; perf(dt);
     var d = S.o.mode === 'dress', as = w / h; S.zoom += (S.tz - S.zoom) * Math.min(1, dt * 6); S.focusY += (S.ftY - S.focusY) * Math.min(1, dt * 6); if (d) { S.yaw += (S.tyaw - S.yaw) * Math.min(1, dt * 9); }
-    var vh = d ? 2.15 - 1.42 * S.zoom : Math.max(S.o.vh || 2.5, (S.o.list.length * (S.o.dx || .9) + .5) / as), ds = vh / 2 / Math.tan(FOV * Math.PI / 360), fy = d ? S.focusY : vh * (S.o.fy || .34); var ox = d ? 0 : vh * as * (S.o.ox || 0); cam.position.set(ox, fy + (d ? .16 : .35), ds); cam.lookAt(ox, fy, 0); cam.updateMatrixWorld();
+    var vh = d ? 2.15 - 1.42 * S.zoom : Math.max(S.o.vh || 2.5, (S.o.list.length * (S.o.dx || .9) + .5) / as), rs = d ? Math.min(.3, 62 / h) : 0; vh /= 1 - rs * .85; var ds = vh / 2 / Math.tan(FOV * Math.PI / 360), fy = d ? S.focusY - vh * rs * .42 : vh * (S.o.fy || .34); var ox = d ? 0 : vh * as * (S.o.ox || 0); cam.position.set(ox, fy + (d ? .16 : .35), ds); cam.lookAt(ox, fy, 0); cam.updateMatrixWorld();
     var sc = sun.shadow.camera; if (sc.right !== 4) { sc.left = -4; sc.right = 4; sc.top = 4; sc.bottom = -4; sc.near = 1; sc.far = 40; sc.updateProjectionMatrix(); } sun.target.position.set(0, .8, 0); sun.position.set(-5, 11, 9);
     S.avs.forEach(function (a, i) { if (!a) return; a.root.rotation.y = d ? S.yaw : (i - (S.avs.length - 1) / 2) * -.12 + .1; a.update(dt, d ? (S.pose && S.t < S.poseT ? S.pose : 'model') : HP[i % HP.length], { speed: 3 }); }); R.render(scene, cam);
   }

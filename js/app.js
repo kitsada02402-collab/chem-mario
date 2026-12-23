@@ -48,7 +48,8 @@
     if (on === homeOn || !(window.World3D && World3D.supported())) return;
     homeOn = on;
     if (!on) { World3D.stageStop(); return; }
-    var idx = Avatar.PRESETS.map(function (_, i) { return i; }).sort(function () { return Math.random() - 0.5; }), wide = window.innerWidth > window.innerHeight;
+    var idx = Avatar.PRESETS.map(function (_, i) { return i; }).sort(function () { return Math.random() - 0.5; }), wide = window.innerWidth > window.innerHeight, sx = [[], []];
+    idx.forEach(function (i) { sx[+Avatar.PRESETS[i][1].charAt(0)].push(i); }); idx = idx.map(function (_, k) { return sx[k % 2][k >> 1]; });   // สลับหญิง-ชายในหน้าแรก
     World3D.stage($('homeStage'), { list: idx.slice(0, wide ? 4 : 3).map(function (i) { return Avatar.PRESETS[i][1]; }), dx: wide ? 0.95 : 0.78, mode: 'home', vh: wide ? 2.95 : 2.5, fy: wide ? 0.41 : -0.05, ox: wide ? 0.17 : 0 });
   }
   function modal(html, btns) {

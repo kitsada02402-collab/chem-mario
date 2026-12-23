@@ -11,13 +11,14 @@
   var BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'eyes'];
   var PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15, 4];
   var JP = { hips: [0, .86, 0], spine: [0, .98, 0], chest: [0, 1.12, 0], neck: [0, 1.345, -.012], head: [0, 1.42, -.004], armL: [.155, 1.292, -.012], foreL: [.292, 1.083, -.012], handL: [.413, .9, .006],
-    thighL: [.082, .835, 0], shinL: [.092, .455, .008], footL: [.098, .085, -.012], eyes: [0, 1.5075, .068] };
+    thighL: [.082, .835, 0], shinL: [.092, .455, .008], footL: [.098, .085, -.012], eyes: [0, 1.5175, .0705] };
   ['arm', 'fore', 'hand', 'thigh', 'shin', 'foot'].forEach(function (n) { var a = JP[n + 'L']; JP[n + 'R'] = [-a[0], a[1], a[2]]; });
-  var ZONES = ['skin', 'lip', 'eye', 'brow', 'hair', 'a', 'b', 'c', 'd', 'e', 'metal', 'sole', 'glass', 'sock'];
+  var ZONES = ['skin', 'lip', 'eye', 'brow', 'hair', 'a', 'b', 'c', 'd', 'e', 'metal', 'sole', 'glass', 'sock', 'card'];
 
   /* ---------- สี ---------- */
   var SKIN = ['#f4cbb0', '#ecbd9c', '#dfa67f', '#c98c63', '#a86d48', '#7d4c32'];
   var HAIRC = ['#17130f', '#33221a', '#5a3a24', '#8a5a34', '#c79a5c', '#a2402b', '#8d8f98', '#3f5a9a', '#b3608e'];
+  var BROW = [0, 26, 60, 92, 150, 120, 110, 10, 40];   // ความอ่อนของสีคิ้วตามสีผม (0 = ดำ)
   var CLOTH = ['#f4f3ee', '#1f2228', '#7d8794', '#c8ab7d', '#7a4a2c', '#b3262e', '#e07a2f', '#e9b93a', '#5d7a3a', '#1f6b4f', '#2f8f9d', '#2a5fa8', '#1e2c55', '#6a4a9c', '#c95585', '#f0b9c4'];
   var P = { plain: 0, stripe: 1, plaid: 2, denim: 3, mudmee: 4, dots: 5, knit: 6, hibiscus: 7, camo: 8, straw: 9, leather: 10, pakama: 11, quilt: 12, silk: 13, sport: 14, floral: 15 };
   // แต่ละชิ้น: [ชื่อ, ส่วนโมเดล, ลาย, สีหลักที่แนะนำ(ลำดับใน CLOTH), สีรองแบบคงที่ (หรือ null = คำนวณ), ตัวเลือก]
@@ -41,11 +42,14 @@
   };
   var KEYS = ['g', 'skin', 'hair', 'hairC', 'top', 'topC', 'bot', 'botC', 'shoe', 'shoeC', 'hat', 'hatC', 'face', 'acc', 'accC'];
   var LIM = { g: 2, skin: SKIN.length, hair: CAT.hair.length, hairC: HAIRC.length, top: CAT.top.length, topC: 16, bot: CAT.bot.length, botC: 16, shoe: CAT.shoe.length, shoeC: 16, hat: CAT.hat.length, hatC: 16, face: CAT.face.length, acc: CAT.acc.length, accC: 16 };
+  // ชุดสำเร็จ: ชาย 12 แบบ แล้วตามด้วยหญิง 12 แบบ (ลำดับตรงกับรูปย่อ img/sets.webp)
   var PRESETS = [
-    ['นักเรียนชาย', '0,1,0,0,2,0,3,12,2,1,0,0,0,0,0'], ['นักเรียนหญิง', '1,0,9,0,2,0,6,12,2,1,0,0,0,0,0'], ['ฮู้ดดี้สตรีท', '0,1,2,1,5,6,2,1,1,0,0,0,0,1,1'], ['ยีนส์วันหยุด', '1,1,8,2,6,11,0,1,0,0,0,0,1,0,0'],
-    ['ผ้าไหมอีสาน', '1,2,12,0,14,14,9,13,6,4,0,0,0,0,0'], ['หม้อห้อมผ้าขาวม้า', '0,3,1,0,13,12,1,12,6,4,4,3,0,3,5'], ['ชุดไทยโจงกระเบน', '0,2,0,0,14,9,10,5,6,4,0,0,0,0,0'], ['นักฟุตบอล', '0,2,3,0,12,9,4,0,5,1,8,0,0,0,0'],
-    ['นักบาส', '0,4,4,0,11,5,4,5,1,0,8,0,0,0,0'], ['สูททำงาน', '0,0,1,1,10,12,1,12,3,1,0,0,2,0,0'], ['เที่ยวทะเล', '0,2,2,1,4,11,4,3,6,4,4,3,3,0,0'], ['เดรสดอกไม้', '1,0,7,1,15,15,8,15,0,0,6,14,0,0,0'],
-    ['สายหนาว', '1,1,6,2,8,7,0,12,4,4,3,5,0,2,5'], ['ร็อกเกอร์', '0,1,3,5,7,1,0,1,4,1,0,0,3,0,0'], ['ฮิญาบสุภาพ', '1,2,5,0,9,3,9,12,3,4,9,15,0,4,4'], ['คาเฟ่ฮอปเปอร์', '1,1,10,3,1,0,7,5,1,0,2,3,1,0,0']];
+    ['นักเรียนชาย', '0,1,0,0,2,0,3,12,2,1,0,0,0,0,0'], ['ฮู้ดดี้สตรีท', '0,1,2,1,5,6,2,1,1,0,0,0,0,1,1'], ['หม้อห้อมผ้าขาวม้า', '0,3,1,0,13,12,1,12,6,4,4,3,0,3,5'], ['ไทยโจงกระเบน', '0,2,0,0,13,0,10,5,6,4,0,0,0,3,7'],
+    ['นักฟุตบอล', '0,2,3,0,12,9,4,0,5,1,8,0,0,0,0'], ['นักบาส', '0,4,4,0,11,5,4,5,1,0,8,0,0,0,0'], ['สูททำงาน', '0,0,1,1,10,12,1,12,3,1,0,0,2,0,0'], ['เที่ยวทะเล', '0,2,2,1,4,11,4,3,6,4,4,3,3,0,0'],
+    ['ร็อกเกอร์', '0,1,3,5,7,1,0,1,4,1,0,0,3,0,0'], ['ยีนส์วันหยุด', '0,1,4,1,6,11,1,3,0,0,1,1,0,0,0'], ['ลุยป่า', '0,3,5,0,0,8,5,8,4,4,2,8,0,1,4'], ['สายหนาวชาย', '0,0,1,2,9,3,0,12,4,4,3,12,1,2,5'],
+    ['นักเรียนหญิง', '1,0,9,0,2,0,6,12,2,1,0,0,0,0,0'], ['ยีนส์วันหยุด', '1,1,8,2,6,11,0,1,0,0,0,0,1,0,0'], ['ผ้าไหมอีสาน', '1,2,12,0,14,14,9,13,6,4,0,0,0,0,0'], ['สไบโจงกระเบน', '1,1,12,0,14,9,10,5,6,4,0,0,0,0,0'],
+    ['เดรสดอกไม้', '1,0,7,1,15,15,8,15,0,0,6,14,0,0,0'], ['สายหนาวหญิง', '1,1,6,2,8,7,0,12,4,4,3,5,0,2,5'], ['ฮิญาบสุภาพ', '1,2,7,0,9,3,9,12,3,4,9,15,0,4,4'], ['คาเฟ่ฮอปเปอร์', '1,1,10,3,1,0,7,5,1,0,2,3,1,0,0'],
+    ['สูทกระโปรง', '1,0,6,0,10,2,6,1,3,1,0,0,2,0,0'], ['นักฟุตบอลหญิง', '1,3,9,0,12,5,4,0,5,1,8,0,0,0,0'], ['ฮู้ดดี้หวาน', '1,0,10,4,5,15,8,13,0,0,7,0,0,0,0'], ['หม้อห้อมผ้าซิ่น', '1,2,11,0,13,12,9,5,6,4,5,3,0,0,0']];
 
   function encode(o) { return KEYS.map(function (k) { return o[k] | 0; }).join(','); }
   function decode(s) {
@@ -57,15 +61,23 @@
   function fallback(seed) { var h = 0; seed = String(seed || 'x'); for (var i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0; return PRESETS[h % PRESETS.length][1]; }
   function valid(s) { return typeof s === 'string' && s.split(',').length === KEYS.length; }
   function rint(n) { return Math.floor(Math.random() * n); }
-  function random() {
-    var g = rint(2), o = decode(PRESETS[rint(PRESETS.length)][1]);
+  function random(g) {
+    if (g !== 0 && g !== 1) g = rint(2); var o = decode(PRESETS[rint(PRESETS.length)][1]);
     o.g = g; o.skin = rint(5); o.hair = g ? 6 + rint(7) : rint(6); o.hairC = Math.random() < .7 ? rint(3) : rint(HAIRC.length);
-    do { o.top = rint(CAT.top.length); } while (!g && (o.top === 15)); o.topC = Math.random() < .5 ? CAT.top[o.top][3] : rint(16);
+    do { o.top = rint(CAT.top.length); } while (!g && o.top >= 14); o.topC = Math.random() < .5 ? CAT.top[o.top][3] : rint(16);
     do { o.bot = rint(CAT.bot.length); } while (!g && o.bot >= 6 && o.bot <= 9); o.botC = Math.random() < .5 ? CAT.bot[o.bot][3] : rint(16);
     o.shoe = rint(CAT.shoe.length); o.shoeC = CAT.shoe[o.shoe][3];
-    o.hat = Math.random() < .5 ? 0 : 1 + rint(8); o.hatC = rint(16); o.face = Math.random() < .65 ? 0 : 1 + rint(3); o.acc = Math.random() < .5 ? 0 : 1 + rint(6); o.accC = rint(16);
+    o.hat = Math.random() < .5 ? 0 : 1 + rint(8); if (!g && o.hat === 6) o.hat = 1; o.hatC = rint(16); o.face = Math.random() < .65 ? 0 : 1 + rint(3); o.acc = Math.random() < .5 ? 0 : 1 + rint(6); o.accC = rint(16);
     if (o.top === 10 && o.acc === 5) o.acc = 0;
     return encode(o);
+  }
+  // สลับเพศ: ปรับเฉพาะทรงผมและชุดที่เป็นของอีกเพศให้เป็นแบบใกล้เคียงกัน (เลือกเปลี่ยนเองภายหลังได้)
+  function setGender(o, g) {
+    if (o.g === g) return o; o.g = g;
+    if (g && o.hair < 6) o.hair = [9, 8, 7, 10, 8, 6][o.hair]; else if (!g && o.hair > 5) o.hair = [0, 1, 2, 3, 4, 1, 0][o.hair - 6];
+    if (!g) { if (o.hat === 9 || o.hat === 6) o.hat = 0; if (o.top === 15) { o.top = 0; } if (o.top === 14) { o.top = 13; o.topC = 0; } if (o.bot >= 6 && o.bot <= 9) o.bot = o.bot === 9 ? 10 : o.bot === 6 && o.top === 2 ? 3 : 1; if (o.bot === 1 && o.botC > 13) o.botC = 1; }
+    else if (o.top === 2 && o.bot === 3) o.bot = 6;
+    return o;
   }
   // สีจุดบนแผนที่/อันดับ = สีเสื้อ (ขาวจัดหรือดำจัดให้ใช้สีท่อนล่าง/หมวกแทน เพื่อให้มองเห็น)
   function dotColor(s) { var o = decode(s), c = o.topC; if (c < 2) c = o.botC; if (c < 2) c = o.accC || o.hatC || 11; return CLOTH[c < 2 ? 11 : c]; }
@@ -74,7 +86,7 @@
   var loBuf = null, hiCache = {}, hiWait = {};
   function readSub(buf, base, s) {
     var n = s[1], m = s[2];
-    return { zone: ZONES[s[0]], n: n, m: m, p: new Uint16Array(buf, base + s[3], n * 3), no: new Int8Array(buf, base + s[4], n * 3), si: new Uint8Array(buf, base + s[5], n * 3), sw: new Uint8Array(buf, base + s[6], n * 3), ix: new Uint16Array(buf, base + s[7], m) };
+    return { zone: ZONES[s[0]], n: n, m: m, p: new Uint16Array(buf, base + s[3], n * 3), no: new Int8Array(buf, base + s[4], n * 3), si: new Uint8Array(buf, base + s[5], n * 3), sw: new Uint8Array(buf, base + s[6], n * 3), ix: new Uint16Array(buf, base + s[7], m), tg: s[8] === undefined ? null : new Uint8Array(buf, base + s[8], n * 3), uv: s[9] === undefined ? null : new Uint8Array(buf, base + s[9], n * 3) };
   }
   function loPart(name) {
     if (!loBuf) { var b = atob(HUMAN.b64), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); loBuf = u.buffer; HUMAN.b64 = ''; HUMAN.c = {}; }
@@ -82,7 +94,7 @@
   }
   function loadHi(name) {
     if (hiCache[name]) return Promise.resolve(hiCache[name]);
-    return hiWait[name] || (hiWait[name] = fetch((window.MODEL_BASE || 'models/') + name + '.json?v=3d2').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (o) {
+    return hiWait[name] || (hiWait[name] = fetch((window.MODEL_BASE || 'models/') + name + '.json?v=3d3').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (o) {
       var b = atob(o.b), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
       return (hiCache[name] = o.h.map(function (s) { return readSub(u.buffer, 0, s); }));
     }).catch(function (e) { delete hiWait[name]; throw e; }));
@@ -96,11 +108,11 @@
   function recipe(o) {
     var L = [], skin = SKIN[o.skin], hc = HAIRC[o.hairC], top = CAT.top[o.top], bot = CAT.bot[o.bot], shoe = CAT.shoe[o.shoe], hat = CAT.hat[o.hat], face = CAT.face[o.face], acc = CAT.acc[o.acc];
     var body = { skin: Z(skin, mixc(skin, '#b3403f', o.g ? .62 : .34), null, .52), eye: Z('#3a2416', '#fbf8f4', null, .06), brow: Z(shade(hc, -.25), null, null, .8) };
-    body.skin.kind = 20; body.eye.kind = 21;
+    body.skin.kind = o.g ? 23 : 20; body.eye.kind = 21; body.lip = body.skin; body.skin.w = BROW[o.hairC];
     function add(part, z, opt) { L.push({ part: part, z: z, opt: opt || {} }); }
-    add('head', body);
+    add(o.g ? 'head_f' : 'head_m', body);
     var hijab = o.hat === 9, tk = top[5];
-    if (!hijab) { var hz = Z(hc, shade(hc, .16), null, .42); hz.kind = 22; add(CAT.hair[o.hair][1], { hair: hz, c: Z(CLOTH[o.accC > 1 ? o.accC : 5], null, null, .7) }, { hat: o.hat }); }
+    if (!hijab) { var hz = Z(hc, shade(hc, .16), null, .42); hz.kind = o.hair === 5 ? 24 : 22; var cz = Z(hc, null, null, .5); cz.kind = 25; add(CAT.hair[o.hair][1], { hair: hz, card: cz, c: Z(CLOTH[o.accC > 1 ? o.accC : 5], null, null, .7) }, { hat: o.hat }); }
     // แขน/มือ/ลำตัว
     if (tk === 'lo') add('hand', body, { cutArm: 0 }); else { add('arm', body); add('hand', body); }
     if (tk === 'nk') add('torso', body);
@@ -145,6 +157,13 @@
 
   /* ---------- รูปร่างชาย/หญิง: ปรับจุดยอดและข้อต่อด้วยฟังก์ชันเดียวกัน ---------- */
   function ss(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+  // แขนผู้หญิงเรียวลง (หดเข้าหาแกนแขนก่อนปรับรูปร่าง)
+  var AP = [JP.armL, JP.foreL, JP.handL, [.472, .806, .018]];
+  function slimArm(p) {
+    var sg = p[0] < 0 ? -1 : 1, x = p[0] * sg, b = 9, cx = 0, cy = 0, cz = 0; if (x < .16) return;
+    for (var i = 0; i < 3; i++) { var a = AP[i], c = AP[i + 1], dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2], h = Math.max(0, Math.min(1, ((x - a[0]) * dx + (p[1] - a[1]) * dy + (p[2] - a[2]) * dz) / (dx * dx + dy * dy + dz * dz))), qx = a[0] + dx * h, qy = a[1] + dy * h, qz = a[2] + dz * h, d = (x - qx) * (x - qx) + (p[1] - qy) * (p[1] - qy) + (p[2] - qz) * (p[2] - qz); if (d < b) { b = d; cx = qx; cy = qy; cz = qz; } }
+    var k = .87 + .13 * (1 - ss(.16, .22, x)); p[0] = sg * (cx + (x - cx) * k); p[1] = cy + (p[1] - cy) * k; p[2] = cz + (p[2] - cz) * k;
+  }
   function bodyShape(g, p) {
     var x = p[0], y = p[1], z = p[2];
     if (g) {
@@ -165,34 +184,69 @@
   var mats = {};
   function material(hi) {
     var key = hi ? 'hi' : 'lo'; if (mats[key]) return mats[key];
-    var m = new T3.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: T3.FrontSide });
+    var m = new T3.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: hi ? T3.DoubleSide : T3.FrontSide }); if (hi) { m.alphaToCoverage = true; m.shadowSide = T3.FrontSide; }
     m.onBeforeCompile = function (s) {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aA; attribute vec3 aB; attribute vec4 aM; varying vec3 vA; varying vec3 vB; varying vec4 vM; varying vec3 vR;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvA=aA*aA; vB=aB*aB; vM=vec4(aM.x*255.,aM.y,aM.z,aM.w); vR=position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vA; varying vec3 vB; varying vec4 vM; varying vec3 vR;\n' + (hi ? '#define HI 1\n' : '') + PAT)
-        .replace('#include <color_fragment>', 'float pid=floor(vM.x+.5); float gR=vM.y, gM=vM.z, gH=0.; vec3 gE=vec3(0.); vec3 col=cloth(pid,vA,vB,vR,gR,gM,gH,gE); diffuseColor.rgb=col;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aA; attribute vec3 aB; attribute vec4 aM; varying vec3 vA; varying vec3 vB; varying vec4 vM; varying vec3 vR; varying vec3 vT;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvT=aB*2.-1.;\n#ifdef USE_SKINNING\n vT=vec3(skinMatrix*vec4(vT,0.));\n#endif\nvT=normalMatrix*vT; vA=aA*aA; vB=aB*aB; vM=vec4(aM.x*255.,aM.y,aM.z,aM.w); vR=position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vA; varying vec3 vB; varying vec4 vM; varying vec3 vR; varying vec3 vT;\n' + (hi ? '#define HI 1\n' : '') + PAT)
+        .replace('#include <color_fragment>', 'float pid=floor(vM.x+.5); float gR=vM.y, gM=vM.z, gH=0.; vec3 gE=vec3(0.); gA=1.; vec3 col=cloth(pid,vA,vB,vR,gR,gM,gH,gE); diffuseColor.rgb=col; if(pid>23.5){ diffuseColor.a=gA; if(gA<.08) discard; }')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;')
         .replace('#include <normal_fragment_maps>', hi ? 'vec3 dpx=dFdx(-vViewPosition), dpy=dFdy(-vViewPosition); float hx=dFdx(gH), hy=dFdy(gH); vec3 r1=cross(dpy,normal), r2=cross(normal,dpx); float dt_=dot(dpx,r1); vec3 gr=sign(dt_)*(hx*r1+hy*r2); normal=normalize(abs(dt_)*normal-gr);' : '')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=gE; { float fr=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.); if(pid>19.5&&pid<20.5) totalEmissiveRadiance+=vA*vec3(.30,.10,.06)*(fr*.9+.10); else if(pid<19.5&&gR>.6) totalEmissiveRadiance+=vA*fr*.10; }');
+        .replace('#include <emissivemap_fragment>', [
+          'totalEmissiveRadiance+=gE; { vec3 V=normalize(vViewPosition); float fr=pow(1.-abs(dot(V,normal)),3.);',
+          'bool sk=(pid>19.5&&pid<20.5)||(pid>22.5&&pid<23.5), hr=(pid>21.5&&pid<22.5)||pid>24.5;',
+          '#if NUM_DIR_LIGHTS > 0',
+          ' vec3 Ld=directionalLights[0].direction, Lc=directionalLights[0].color;',
+          // ผิว: แสงซึมใต้ผิวบริเวณรอยต่อเงา
+          ' if(sk){ float nl=dot(normal,Ld); totalEmissiveRadiance+=col*vec3(1.,.30,.16)*Lc*.055*exp(-pow((nl-.02)/.26,2.)); }',
+          // ผม: ประกายตามแนวเส้น (Kajiya-Kay) สองชั้น
+          ' if(hr){ vec3 T_=normalize(vT-normal*dot(vT,normal)+vec3(1e-3,2e-3,0.)+normal*(gH*45.-.05)); vec3 Hv=normalize(Ld+V); float th=dot(T_,Hv), sn=sqrt(max(0.,1.-th*th)); float th2=dot(normalize(T_+normal*.16),Hv), sn2=sqrt(max(0.,1.-th2*th2)); float w=smoothstep(-.25,.55,dot(normal,Ld)); totalEmissiveRadiance+=Lc*w*(vec3(.022)*pow(sn,110.)+(vA*1.1+.010)*.20*pow(sn2,22.)); }',
+          '#endif',
+          ' if(sk) totalEmissiveRadiance+=col*vec3(.30,.10,.06)*(fr*.8+.08); else if(pid<19.5&&gR>.6) totalEmissiveRadiance+=vA*fr*.10; }'].join('\n'));
     };
-    m.customProgramCacheKey = function () { return 'av8' + key; };
+    m.customProgramCacheKey = function () { return 'av16' + key; };
     mats[key] = m; return m;
   }
   var PAT = [
+    'float gA=1.;',
     'float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
     'float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}',
     'float bd(float x,float w){float a=abs(fract(x)-.5);float e=fwidth(x)*.75;return 1.-smoothstep(w*.5-e,w*.5+e,a);}',
     'vec3 cloth(float id,vec3 A,vec3 B,vec3 r,inout float R,inout float M,inout float H,inout vec3 E){',
-    ' float ax=abs(r.x); bool arm=ax>.185&&r.y>.85; vec2 u=arm?vec2(atan(r.z+.012,(ax-.155)*.82+(r.y-1.292)*.57)*.045,((ax-.155)*.57-(r.y-1.292)*.82)):vec2(atan(r.x,r.z)*.125,r.y); vec3 c=A;',
-    // ผิว
-    ' if(id>19.5&&id<20.5){ vec3 q=vec3(abs(r.x),r.y,r.z); float ck=exp(-dot((q-vec3(.047,1.474,.070))/vec3(.024,.019,.05),(q-vec3(.047,1.474,.070))/vec3(.024,.019,.05))); float ns=exp(-dot((q-vec3(0.,1.482,.112))/vec3(.014,.012,.02),(q-vec3(0.,1.482,.112))/vec3(.014,.012,.02)));',
-    '  c=mix(c,c*vec3(1.05,.66,.60),ck*.55+ns*.35); float ey=exp(-dot((q.xy-vec2(.0345,1.514))/vec2(.026,.015),(q.xy-vec2(.0345,1.514))/vec2(.026,.015)))*step(.03,r.z); c*=1.-.16*ey; float lx=q.x; float md=1.4491+4.5*lx*lx; float ft=1.-lx*lx/(.0190*.0190); if(ft>0.&&r.z>.05){ float s=sqrt(ft); float up=md+.0070*s-.0018*exp(-lx*lx/.000012); float lo=md-.0076*s; float w=.0009; float lm=smoothstep(up+w,up-w,r.y)*smoothstep(lo-w,lo+w,r.y); c=mix(c,B,lm*.9); c*=1.-.62*(1.-smoothstep(.0002,.0011,abs(r.y-md)))*smoothstep(0.,.25,ft); R=mix(R,.34,lm); } float kn=0.; if(r.y<.86&&ax>.42) kn=smoothstep(.86,.83,r.y); c=mix(c,c*vec3(1.03,.80,.74),kn*.6);',
-    '  #ifdef HI\n  H=(vn(r.xy*900.)+vn(r.zy*900.))*.00005; R+=.10*vn(r.xy*160.);\n  #endif\n  return c; }',
-    // ตา
-    ' if(id>20.5&&id<21.5){ vec2 d=vec2(abs(r.x)-.0338,r.y-1.5068); float l=length(d); float w=fwidth(l)*.8+.00025; vec3 iris=A*(1.4+1.6*smoothstep(.003,.0105,l))*(.8+.5*vn(vec2(atan(d.y,d.x)*9.,l*300.))); iris=mix(iris,A*.35,smoothstep(.0090,.0112,l));',
-    '  c=mix(iris,B*(.92-.30*smoothstep(.012,.021,l)),smoothstep(.0112-w,.0112+w,l)); c=mix(vec3(.006),c,smoothstep(.0050-w,.0050+w,l)); vec2 k=vec2(r.x-sign(r.x)*.0338-.0036,r.y-1.5112); float g=1.-smoothstep(.0021-w,.0021+w,length(k)); float g2=1.-smoothstep(.0011-w,.0011+w,length(k-vec2(-.0072,-.0088))); E=vec3(g*.95+g2*.35); c*=.55+.45*smoothstep(1.5215,1.511,r.y); return c; }',
-    // ผม
-    ' if(id>21.5){ float a=atan(r.x,r.z+.014); float s=vn(vec2(a*34.,r.y*7.))*.6+vn(vec2(a*80.,r.y*11.))*.4; c=mix(A*.78,B,s*.6); H=s*.0010; R=.40+.16*s; float ao=smoothstep(1.40,1.62,r.y); c*=.72+.28*ao; return c; }',
+    ' vec3 B1=sqrt(max(B,0.))*2.; float ax=abs(r.x); bool arm=ax>.185&&r.y>.85; vec2 u=arm?vec2(atan(r.z+.012,(ax-.155)*.82+(r.y-1.292)*.57)*.045,((ax-.155)*.57-(r.y-1.292)*.82)):vec2(atan(r.x,r.z)*.125,r.y); vec3 c=A;',
+    // ผิวหน้า: แก้ม ริมฝีปาก คิ้วเป็นเส้น ไรผม ไรเครา รอยพับตา (F=1 หญิง)
+    ' if((id>19.5&&id<20.5)||(id>22.5&&id<23.5)){ float F=step(22.5,id); vec3 q=vec3(abs(r.x),r.y,r.z);',
+    '  if(r.y>1.36){',
+    '   vec3 e1=(q-vec3(.046,1.484,.060))/vec3(.024,.018,.05); float ck=exp(-dot(e1,e1)); vec3 e2=(q-vec3(0.,1.484,.112))/vec3(.013,.011,.02); float ns=exp(-dot(e2,e2)); vec3 e3=(q-vec3(.082,1.508,-.014))/vec3(.012,.030,.02); float er=exp(-dot(e3,e3));',
+    '   c*=mix(vec3(1.),vec3(1.03,.74,.69),ck*mix(.26,.52,F)+ns*.20+er*.40);',
+    '   c*=1.+.035*(vn(r.xy*70.)-.5)+.03*(vn(r.xy*240.+9.)-.5);',
+    // เบ้าตาและรอยพับ
+    '   if(r.z>.03){ vec2 ed=vec2(q.x-.0325,r.y-1.5175); float x=ed.x; float up=mix(.0066-25.*x*x+.075*x,.0079-27.*x*x+.10*x,F), lo=mix(-.0052+17.*x*x+.06*x,-.0060+19.*x*x+.085*x,F);',
+    '    float so=exp(-dot(ed/vec2(.024,.0135),ed/vec2(.024,.0135))); c*=mix(vec3(1.),vec3(.86,.76,.73),so*.55); float in_=smoothstep(.0205,.0165,abs(x));',
+    '    float cr=ed.y-up-mix(.0030,.0036,F); c*=1.-.42*exp(-pow(cr/.0009,2.))*in_; float ln=ed.y-up; c*=1.-mix(.35,.72,F)*exp(-pow(max(ln,0.)/.0009,2.))*step(-.0004,ln)*in_; float ll=lo-ed.y; c*=1.-.22*exp(-pow(max(ll,0.)/.0010,2.))*step(0.,ll)*in_;',
+    // คิ้ว: เส้นขนเฉียงขึ้นด้านนอก
+    '    float bx=(q.x-.0125)/.0425; if(bx>-.1&&bx<1.1){ float by=mix(1.5372+.0105*bx-.0105*bx*bx,1.5405+.0150*bx-.0165*bx*bx,F); float bh=mix(.0046,.0032,F)*(1.-.62*smoothstep(.35,1.,bx))*smoothstep(-.08,.10,bx); float dy=(r.y-by)/bh; float st=vn(vec2((q.x*.75-(r.y-by)*1.15)*1500.,(q.x*.6+r.y)*190.)); float m=smoothstep(1.15,.35,abs(dy)+.55*(st-.45))*smoothstep(1.06,.88,bx); vec3 bc=mix(vec3(.011,.008,.006),vec3(.20,.105,.045),vM.w); c=mix(c,bc,m*mix(.90,.84,F)); }',
+    '   }',
+    // ริมฝีปาก
+    '   { float lx=q.x, ft=1.-lx*lx/(.0222*.0222); if(ft>0.&&r.z>.06){ float s=sqrt(ft), md=1.4522+4.2*lx*lx; float up=md+mix(.0052,.0068,F)*s-.0016*exp(-lx*lx/.000010); float lo=md-mix(.0060,.0080,F)*s; float w=.0010; float lm=smoothstep(up+w,up-w,r.y)*smoothstep(lo-w,lo+w,r.y); vec3 lc=B*(.90+.20*vn(vec2(r.x*900.,r.y*60.))); c=mix(c,lc,lm*mix(.72,.92,F)); c*=1.-.70*exp(-pow((r.y-md)/.0008,2.))*smoothstep(0.,.18,ft); R=mix(R,mix(.42,.30,F),lm); } }',
+    // รูจมูก ใต้คาง
+    '   { vec3 n1=(q-vec3(.0055,1.4748,.1005))/vec3(.0040,.0026,.007); c*=1.-.62*exp(-dot(n1,n1)); }',
+    // ไรเคราจาง ๆ (ชาย)
+    '   if(F<.5){ float bd1=smoothstep(1.478,1.455,r.y)*smoothstep(1.395,1.425,r.y)*smoothstep(-.005,.03,r.z)*(1.-smoothstep(.015,.0,abs(r.y-1.452)+max(0.,q.x-.018)*2.)*.7); float ms=exp(-pow((r.y-1.4655)/.0050,2.))*smoothstep(.026,.016,q.x)*step(.07,r.z); float g=vn(r.xy*1100.)*.6+.4; c=mix(c,c*vec3(.72,.74,.76),clamp(bd1*.42+ms*.42,0.,.6)*g); }',
+    // ไรผม: หนังศีรษะเข้มขึ้นนุ่ม ๆ ใต้แนวผม
+    '   { vec3 hv=(r-vec3(0.,1.485,.105))/vec3(.080,.108,.118); float v=length(hv); float hm=smoothstep(1.00,1.13,v)*max(smoothstep(1.548,1.566,r.y),smoothstep(-.030,-.045,r.z)*smoothstep(1.44,1.47,r.y)); vec3 bc=mix(vec3(.014,.010,.008),vec3(.17,.10,.05),vM.w); c=mix(c,bc,hm*(.62+.25*vn(vec2(atan(r.x,r.z)*160.,r.y*240.)))); }',
+    '  }',
+    '  float kn=0.; if(r.y<.86&&ax>.42) kn=smoothstep(.86,.83,r.y); c=mix(c,c*vec3(1.03,.80,.74),kn*.6);',
+    '  #ifdef HI\n  H=(vn(r.xy*1300.)+vn(r.zy*1300.))*.000016; R+=.08*vn(r.xy*160.)-.04;\n  #endif\n  return c; }',
+    // ตา: ม่านตามีลายรัศมี ขอบเข้ม เงาเปลือกตา เส้นเลือดฝอยจาง
+    ' if(id>20.5&&id<21.5){ vec2 d=vec2(abs(r.x)-.0322,r.y-1.5172); float l=length(d); float w=fwidth(l)*.8+.00015; float an=atan(d.y,d.x); float fb=vn(vec2(an*11.,l*260.))*.6+vn(vec2(an*26.,l*120.))*.4; vec3 iris=A*(1.1+2.6*smoothstep(.0028,.0070,l))*(.55+.95*fb); iris=mix(iris,iris*vec3(1.7,1.35,1.),smoothstep(.0050,.0033,l)*.6); iris=mix(iris,A*.16,smoothstep(.0066,.0082,l));',
+    '  vec3 wh=B*(.86-.26*smoothstep(.009,.0165,l)); wh=mix(wh,wh*vec3(1.,.80,.76),smoothstep(.010,.0165,abs(d.x))*.55); c=mix(iris,wh,smoothstep(.0080-w,.0083+w,l)); c=mix(vec3(.004),c,smoothstep(.0033-w,.0035+w,l)); vec2 k=vec2(r.x-sign(r.x)*.0322+.0024,r.y-1.5202); float g=1.-smoothstep(.0013-w,.0013+w,length(k)); float g2=1.-smoothstep(.0007-w,.0007+w,length(k-vec2(.0046,-.0062))); float sh=smoothstep(1.5262,1.5185,r.y); c*=.42+.58*sh; E=vec3(g*.95+g2*.28); return c; }',
+    // ผม: เส้นตามแนวช่อจริง (vT = ทิศเส้น)
+    ' if(id>23.5&&id<24.5){ float n=vn(r.xy*900.)*.5+vn(r.zy*900.)*.5; c=A*(.62+.55*n); R=.92; H=n*.00025; vec3 hv=(r-vec3(0.,1.485,.105))/vec3(.080,.1004,.118); gA=r.z>-.03?smoothstep(1.02,1.12,length(hv)+(n-.5)*.10):1.; return c; }',
+    // แผ่นเส้นผม: vM.y = ขวาง vM.z = ตามยาว vM.w = สุ่มต่อแผ่น  ปลายและขอบแตกเป็นเส้น
+    ' if(id>24.5){ float cu=vM.y, cv=vM.z, rd=vM.w; float e=1.-abs(cu*2.-1.); float k=cu*13.+rd*197.; float far=smoothstep(.55,1.8,fwidth(k)); float s1=vn(vec2(k,cv*2.2+rd*31.)), s2=vn(vec2(k*2.9+7.,cv*3.5)); float s=mix(s1*.62+s2*.38,.5,far); float th=max(max(smoothstep(.42,.0,e)*.80,smoothstep(.50,1.02,cv)*.86),smoothstep(.10,.0,cv)*.85); float w=mix(.09,.35,far); gA=smoothstep(th-w,th+w,s+.10);',
+    '  c=A*(.42+.95*s)*(.80+.40*rd)*(1.+.18*cv); R=.50+.15*s; H=0.; float ao=smoothstep(1.38,1.58,r.y); c*=.80+.20*ao; return c; }',
+    ' if(id>21.5){ vec3 T_=normalize(B1-1.); vec3 C_=r-vec3(0.,1.553,-.014); vec3 N_=normalize(vec3(C_.x,min(C_.y,.09)*.8,C_.z)+1e-5); vec3 S_=normalize(cross(N_,T_)+1e-5); float a=dot(C_,S_), b=dot(C_,T_); float fq=1./max(fwidth(a),1e-5); float s=vn(vec2(a*900.,b*16.))*smoothstep(700.,2200.,fq)*.5+vn(vec2(a*330.,b*9.))*.5+.25*(1.-smoothstep(700.,2200.,fq)); c=A*(.40+.62*s); H=s*.00040; R=.46+.18*s; float ao=smoothstep(1.40,1.60,r.y); c*=.78+.22*ao; return c; }',
     ' float fw=fwidth(u.x)+fwidth(u.y); float near=1.-smoothstep(.0004,.0011,fw);',
     ' if(id<.5){}',
     ' else if(id<1.5){ c=mix(A,B,bd(u.y*(arm?26.:26.),.42)); }',
@@ -223,7 +277,7 @@
     var vo = 0, io = 0, t = [0, 0, 0];
     function rt(h) { return hexv(h).map(function (v) { v /= 255; v = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); return Math.round(Math.sqrt(v) * 255); }); }
     subs.forEach(function (e) {
-      var s = e.s, n = s.n, a = rt(e.z.c), b = rt(e.z.c2), id = e.z.kind || e.z.pat, r = Math.round(e.z.r * 255), m = Math.round(e.z.m * 255), isHair = e.z.kind === 22, hatId = e.opt.hat || 0, pants = /^b_(slim|trouser|jogger|shorts|sport|jong)/.test(e.part);
+      var s = e.s, n = s.n, a = rt(e.z.c), b = rt(e.z.c2), id = e.z.kind || e.z.pat, r = Math.round(e.z.r * 255), m = Math.round(e.z.m * 255), isHair = e.z.kind === 22 || e.z.kind >= 24, hatId = e.opt.hat || 0, pants = /^b_(slim|trouser|jogger|shorts|sport|jong)/.test(e.part);
       for (var i = 0; i < n; i++) {
         t[0] = s.p[i] / 65535 * 2 - 1; t[1] = s.p[n + i] / 65535 * 2 - .1; t[2] = s.p[2 * n + i] / 65535 * 2 - 1;
         var nx = s.no[i], ny = s.no[n + i], nz = s.no[2 * n + i];
@@ -231,18 +285,19 @@
           var lim = hatId === 1 ? 1.570 : hatId === 2 || hatId === 4 ? 1.585 : hatId === 3 ? 1.565 : hatId === 5 ? 1.565 : 9;
           if (t[1] > lim - .02) { var k = ss(lim - .02, lim + .012, t[1]), dx = t[0] / .0885, dy = (t[1] - 1.558) / .1035, dz = (t[2] + .012) / .1065, l = Math.sqrt(dx * dx + dy * dy + dz * dz); if (l > 1) { var f = 1 + (1 / l - 1) * k; t[0] = dx * f * .0885; t[1] = 1.558 + dy * f * .1035; t[2] = dz * f * .1065 - .012; } }
         }
+        if (isHair && hatId === 8) { var kb = 1 - ss(.010, .034, Math.abs(t[1] - 1.592)), bx = t[0] / .0872, bz = (t[2] + .012) / .1052, bl = Math.sqrt(bx * bx + bz * bz); if (kb > 0 && bl > 1) { bl = 1 + (1 / bl - 1) * kb; t[0] *= bl; t[2] = (t[2] + .012) * bl - .012; } }   // รัดผมใต้ผ้าคาด
         if (e.opt.push) { t[0] += nx / 127 * e.opt.push; t[2] += nz / 127 * e.opt.push; }
         if (e.opt.fz) { if (t[1] > 1.28) { t[0] *= 1 + e.opt.fz * 6; t[2] = -.012 + (t[2] + .012) * (1 + e.opt.fz * 6); t[1] += e.opt.fz * .35; } else if (t[2] > .04) t[2] += e.opt.fz; }
         if (boots && t[1] < .33 && /b_(slim|trouser|jogger)/.test(e.part)) { var bi = 1 - .34 * ss(.33, .26, t[1]), axx = t[0] > 0 ? .095 : -.095; t[0] = axx + (t[0] - axx) * bi; t[2] = -.006 + (t[2] + .006) * bi; }
         if (untuck && e.part.charAt(0) === 'b' && t[1] > .74) { var ti = 1 - .13 * ss(.74, .82, t[1]); t[0] *= ti; t[2] *= ti; }
         bodyShape(o.g, t);
-        if (o.g && e.part === 'head' && t[1] < 1.47) { var j = ss(1.47, 1.425, t[1]) * ss(1.38, 1.42, t[1]); t[0] *= 1 - .10 * j; }
+        if (o.g && (e.part === 'arm' || e.part === 'hand')) slimArm(t);
         var q = vo + i, p3 = q * 3, p4 = q * 4;
         pos[p3] = t[0]; pos[p3 + 1] = t[1]; pos[p3 + 2] = t[2];
         nor[p4] = nx; nor[p4 + 1] = ny; nor[p4 + 2] = nz;
         si[p4] = s.si[i]; si[p4 + 1] = s.si[n + i]; si[p4 + 2] = s.si[2 * n + i]; sw[p4] = s.sw[i]; sw[p4 + 1] = s.sw[n + i]; sw[p4 + 2] = s.sw[2 * n + i];
         A[p3] = a[0]; A[p3 + 1] = a[1]; A[p3 + 2] = a[2]; B[p3] = b[0]; B[p3 + 1] = b[1]; B[p3 + 2] = b[2];
-        M[p4] = id; M[p4 + 1] = r; M[p4 + 2] = m; M[p4 + 3] = pants ? 255 : 0;
+        M[p4] = id; M[p4 + 1] = r; M[p4 + 2] = m; M[p4 + 3] = e.z.w !== undefined ? e.z.w : pants ? 255 : 0; if (isHair && s.tg) { B[p3] = s.tg[i]; B[p3 + 1] = s.tg[n + i]; B[p3 + 2] = s.tg[2 * n + i]; if (s.uv) { M[p4 + 1] = s.uv[i]; M[p4 + 2] = s.uv[n + i]; M[p4 + 3] = s.uv[2 * n + i]; } }
       }
       var mt = s.m / 3, my = e.opt.minY;
       for (i = 0; i < mt; i++) {
@@ -328,8 +383,8 @@
     b[0].position.y = b[0].userData.p0.y + c.hy; b[0].rotation.set(c.hrx, c.hry, c.hrz); b[1].rotation.set(c.sx, c.sy, c.sz); b[2].rotation.set(c.cx, c.cy, 0); b[3].rotation.set(c.nx * .5, c.ny * .4, c.nz * .5); b[4].rotation.set(c.nx * .5, c.ny * .6, c.nz * .5);
     b[5].rotation.set(c.aLx, 0, c.aLz); b[8].rotation.set(c.aRx, 0, c.aRz); b[6].quaternion.setFromAxisAngle(AX.L, c.eL); b[9].quaternion.setFromAxisAngle(AX.R, c.eR);
     b[11].rotation.set(c.tLx, 0, c.tLz); b[14].rotation.set(c.tRx, 0, c.tRz); b[12].rotation.x = c.kL; b[15].rotation.x = c.kR; b[13].rotation.x = c.fL - (pose === 'idle' || pose === 'model' ? c.kL + c.tLx : 0); b[16].rotation.x = c.fR - (pose === 'idle' || pose === 'model' ? c.kR + c.tRx : 0);
-    av.blink -= dt; var e = 1; if (av.blink < .13) { e = Math.abs(av.blink - .065) / .065; if (av.blink < 0) av.blink = 1.6 + Math.random() * 3.4; } b[17].scale.y = Math.max(.08, Math.min(1, e));
+    av.blink -= dt; var e = 1; if (av.blink < .13) { e = Math.abs(av.blink - .065) / .065; if (av.blink < 0) av.blink = 1.6 + Math.random() * 3.4; } b[17].rotation.x = (1 - Math.max(0, Math.min(1, e))) * .87;
   }
 
-  window.Avatar = { loPart: loPart, CAT: CAT, SKIN: SKIN, HAIRC: HAIRC, CLOTH: CLOTH, PRESETS: PRESETS, KEYS: KEYS, encode: encode, decode: decode, random: random, fallback: fallback, valid: valid, dotColor: dotColor, create: create, preload: loadHi, recipe: recipe };
+  window.Avatar = { loPart: loPart, CAT: CAT, SKIN: SKIN, HAIRC: HAIRC, CLOTH: CLOTH, PRESETS: PRESETS, KEYS: KEYS, encode: encode, decode: decode, random: random, setGender: setGender, fallback: fallback, valid: valid, dotColor: dotColor, create: create, preload: loadHi, recipe: recipe };
 })();
