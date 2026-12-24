@@ -36,14 +36,14 @@
     else { el.stage.innerHTML = ''; var im = Sprites.player(s).idle[0], c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); c.className = 'flat'; el.stage.appendChild(c); }
     save();
   }
-  function thumb(i) { return 'background-image:url(' + (window.IMG_BASE || 'img/') + 'wear.webp?v=3d5);background-size:' + COLS * 100 + '% ' + ROWS * 100 + '%;background-position:' + (i % COLS) / (COLS - 1) * 100 + '% ' + Math.floor(i / COLS) / (ROWS - 1) * 100 + '%'; }
+  function thumb(i) { return 'background-image:url(' + (window.IMG_BASE || 'img/') + 'wear.webp?v=3d6);background-size:' + COLS * 100 + '% ' + ROWS * 100 + '%;background-position:' + (i % COLS) / (COLS - 1) * 100 + '% ' + Math.floor(i / COLS) / (ROWS - 1) * 100 + '%'; }
   function item(html, on, fn, cls) { var b = document.createElement('button'); b.type = 'button'; b.className = 'ditem ' + (cls || '') + (on ? ' on' : ''); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.innerHTML = html; b.onclick = fn; el.grid.appendChild(b); return b; }
   function render() {
     el.tabs.querySelectorAll('.dtab').forEach(function (b) { b.classList.toggle('on', b.dataset.t === tab); });
     el.grid.innerHTML = ''; el.cols.innerHTML = ''; el.grid.className = 'dgrid ' + tab; var code = A.encode(cur);
     $('btnMale').classList.toggle('on', !cur.g); $('btnFemale').classList.toggle('on', !!cur.g); $('btnMale').setAttribute('aria-pressed', !cur.g); $('btnFemale').setAttribute('aria-pressed', !!cur.g);
     if (tab === 'set') {
-      A.PRESETS.forEach(function (p, i) { if (A.decode(p[1]).g !== cur.g) return; item('<i class="tall" style="background-image:url(' + (window.IMG_BASE || 'img/') + 'sets.webp?v=3d5);background-size:800% 300%;background-position:' + (i % 8) / 7 * 100 + '% ' + (i >> 3) / 2 * 100 + '%"></i><span>' + p[0] + '</span>', code === p[1], function () { cur = A.decode(p[1]); apply('wave'); render(); }); });
+      A.PRESETS.forEach(function (p, i) { if (A.decode(p[1]).g !== cur.g) return; item('<i class="tall" style="background-image:url(' + (window.IMG_BASE || 'img/') + 'sets.webp?v=3d6);background-size:800% 300%;background-position:' + (i % 8) / 7 * 100 + '% ' + (i >> 3) / 2 * 100 + '%"></i><span>' + p[0] + '</span>', code === p[1], function () { cur = A.decode(p[1]); apply('wave'); render(); }); });
       return;
     }
     if (tab === 'body') {

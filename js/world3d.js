@@ -26,8 +26,8 @@
     if (R) return true; if (!supported()) return false;
     canvas = document.createElement('canvas'); canvas.className = 'gl3d';
     try { R = new T3.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) { ok = false; R = null; return false; }
-    var mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)), sv = null; try { sv = (localStorage.getItem('mario_q5') || '').split(','); } catch (e) { }
-    lvl = mob ? 1 : 0; if (sv && sv.length === 2) lvl = Math.max(lvl, Math.min(LV.length - 1, (+sv[0] || 0) - (Date.now() - sv[1] > 2592e5 ? 1 : 0)));   // จำระดับที่ลื่นของเครื่องนี้ (เกิน 3 วันลองขยับขึ้นหนึ่งขั้น)
+    var mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+    lvl = base = mob ? 1 : 0; try { var sv = JSON.parse(localStorage.getItem('mario_q6') || 'null'); if (sv && Date.now() - sv.t < 2592e5) { mem = sv; mem.f = mem.f || {}; lvl = Math.max(base, Math.min(LV.length - 1, +sv.l || 0)); } } catch (e) { }   // จำระดับที่ลื่นของเครื่องนี้ไว้ 3 วัน
     var fq = /[?&]q=(\d)/.exec(location.search); if (fq) { lvl = [5, 4, 1, 0][+fq[1]] || 0; qLock = true; } Q = LV[lvl][0]; playLvl = lvl;
     R.outputColorSpace = T3.SRGBColorSpace; R.toneMapping = T3.ACESFilmicToneMapping; R.toneMappingExposure = 1.12;
     R.shadowMap.enabled = true; R.shadowMap.type = T3.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
@@ -53,24 +53,30 @@
     if (Q > 1 && LV[n][0] < 2) { if (!cmp) { cmp = { n: n, t: performance.now() }; sun.castShadow = false; if (kit && world) world.add(kit); R.compile(scene, cam); if (kit) world && world.remove(kit); sun.castShadow = true; } return true; }   // ปิดเงาต้องใช้ชุดคำสั่งใหม่: ให้การ์ดจอเตรียมเบื้องหลังก่อน แล้วค่อยสลับ
     setLvl(n); return true;
   }
-  var ftB = [], pfL = 0, pfS = 0, slow = 0, cmp = null, capTry = null, shNow = 3, shT = 0;
+  var ftB = [], pfL = 0, pfS = 0, slow = 0, cmp = null, capTry = null, shNow = 3, base = 0, goodN = 0, mem = { l: 0, t: 0, f: {}, g: 0 };
   /* เฝ้าดูจังหวะเฟรมทุก ~1.2 วิ: ถ้าเฟรมมาช้ากว่ากำหนดบ่อย ลดความละเอียดทันทีก่อนที่ผู้เล่นจะรู้สึกสะดุด */
   function perf(play, skip) {
     var n = performance.now(), d = n - pfL; pfL = n;
     if (cmp) { var rdy = (R.info.programs || []).every(function (p) { return !p.isReady || p.isReady(); }); if (rdy || n - cmp.t > 3000) { var c = cmp.n; cmp = null; setLvl(c); if (play) keepLvl(); pfS = n + 1200; ftB.length = 0; } return; }
-    if (qLock || skip || d > 250) { ftB.length = 0; if (d > 250) pfS = n + 1500; return; } if (n < pfS) return;
+    if (qLock || skip || d > 250 || document.hidden || (document.hasFocus && !document.hasFocus())) { ftB.length = 0; if (d > 250) pfS = n + 1500; return; } if (n < pfS) return;
     ftB.push(d); ftB.sum = (ftB.length === 1 ? 0 : ftB.sum) + d; if (ftB.sum < 1200) return;
     var a = ftB.slice().sort(function (x, y) { return x - y; }), p10 = a[a.length * .1 | 0], med = a[a.length >> 1], late = a.filter(function (x) { return x > 25; }).length / a.length; ftB.length = 0;
     var bad = late > .10 || med > 19.5; slow = bad ? slow + 1 : 0;
-    if (!bad && capTry) { capTry = null; if (play) keepLvl(); }
+    if (play) { goodN = !bad && late < .03 ? goodN + 1 : 0; if (goodN === 12 && lvl > base) { mem.g = 1; keepLvl(); } }   // ลื่นต่อเนื่อง ~15 วิ: รอบหน้าลองขยับคุณภาพขึ้นหนึ่งขั้น
+    if (!bad && capTry) { if (play) { mem.f[capTry.l] = (mem.f[capTry.l] || 0) + 1; mem.g = 0; } capTry = null; if (play) keepLvl(); }
     if (slow < 2) return; slow = 0;
     if (p10 > 27) {   // นิ่งที่ ~30 ภาพ/วิ: อาจเป็นโหมดประหยัดพลังงานที่ล็อกไว้ ลองลด 2 ขั้น ถ้าไม่ดีขึ้นให้คืนภาพคมเดิม
       if (!capTry) capTry = { l: lvl, k: 0 }; if (capTry.k++ >= 2) { setLvl(capTry.l); capTry = null; qLock = true; return; }
       if (!lower()) capTry = null; pfS = n + 800; return;
     }
-    if (lower() && play && !cmp) keepLvl(); pfS = n + 800;
+    if (play) { mem.f[lvl] = (mem.f[lvl] || 0) + 1; mem.g = 0; } if (lower() && play && !cmp) keepLvl(); pfS = n + 800;
   }
-  function keepLvl() { playLvl = lvl; try { localStorage.setItem('mario_q5', lvl + ',' + Date.now()); } catch (e) { } }
+  function keepLvl() { playLvl = lvl; mem.l = lvl; mem.t = Date.now(); try { localStorage.setItem('mario_q6', JSON.stringify(mem)); } catch (e) { } }
+  // ขยับขึ้นเฉพาะตอนเปิดด่านใหม่ (ไม่ทำกลางเกม) และไม่กลับไปขั้นที่เคยสะดุดมาแล้ว 2 ครั้ง
+  function raise() {
+    if (qLock || !mem.g || playLvl <= base) return; var pr = window.devicePixelRatio || 1, n = playLvl; while (n > base) { n--; if (LV[n][0] !== LV[playLvl][0] || Math.min(LV[n][1], pr) > Math.min(LV[playLvl][1], pr) + .01) break; }
+    if ((mem.f[n] || 0) < 2) { playLvl = mem.l = n; mem.g = 0; goodN = 0; try { localStorage.setItem('mario_q6', JSON.stringify(mem)); } catch (e) { } }
+  }
   function makeEnv() {   // แสงสะท้อนรอบทิศจากท้องฟ้าจำลอง
     var s = new T3.Scene(), g = new T3.SphereGeometry(10, 24, 16), m = new T3.ShaderMaterial({ side: T3.BackSide, vertexShader: 'varying vec3 p; void main(){p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: 'varying vec3 p; void main(){ vec3 d=normalize(p); vec3 c=mix(vec3(.85,.93,1.),vec3(.28,.50,.86),smoothstep(0.,.8,d.y)); c=mix(c,vec3(.30,.31,.18),smoothstep(.02,-.12,d.y)); float s=max(dot(d,normalize(vec3(-.45,.75,.5))),0.); c+=vec3(1.,.9,.7)*(pow(s,400.)*40.+pow(s,12.)*.7); gl_FragColor=vec4(c,1.); }' });
@@ -308,7 +314,7 @@
     if (!init()) return false; closeLevel(); lv = level; world = new T3.Group(); scene.add(world); flags = []; roomG = room(); world.add(roomG); camS.init = false;
     coinMesh = new T3.InstancedMesh(geo.coin, mat.gold, 60); coinMesh.frustumCulled = false; coinMesh.castShadow = true; coinMesh.count = 0; world.add(coinMesh);
     if (!geo.slime) { geo.slime = slimeGeo(); mat.slime = [0xd9571f, 0x7a35b8, 0x2f9a48].map(function (c) { var m = new T3.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: .13, metalness: 0 }); m.userData.c = c; var C = new T3.Color(c); m.onBeforeCompile = function (s) { s.uniforms.uC = { value: C }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC;').replace('#include <color_fragment>', 'float isB=step(vColor.r,.001); diffuseColor.rgb=mix(vColor.rgb,uC,isB);').replace('#include <emissivemap_fragment>', 'float fr=1.-abs(dot(normalize(vViewPosition),normal)); totalEmissiveRadiance+=uC*isB*(pow(fr,2.2)*.95+.10);'); }; return m; }); }
-    enemyM = []; if (lvl !== playLvl && !qLock) setLvl(playLvl); makeKit();
+    enemyM = []; raise(); if (lvl !== playLvl && !qLock) setLvl(playLvl); makeKit();
     // สร้างฉากทั้งด่านไว้ตั้งแต่ก่อนออกวิ่ง (จำกัดเวลาโหลด ที่เหลือทยอยทำ) จะได้ไม่สะดุดกลางทาง
     var t0 = performance.now(), n = Math.floor((lv.W + 20) / CH); for (var i = -1; i <= n && i < KEEP && performance.now() - t0 < 700; i++) buildChunk(i); last = n; shNow = 3; return true;
   }
