@@ -174,7 +174,7 @@ body.ingame{position:fixed;top:0;left:0;width:100%;height:100%}
 .track{position:relative;width:100%;height:26px;background:rgba(255,255,255,.55);border-radius:999px;border:2px solid rgba(255,255,255,.9);box-shadow:0 3px 0 rgba(150,140,220,.35)}
 .trackline{position:absolute;left:8px;right:26px;top:10px;height:4px;border-radius:2px;background:rgba(120,110,190,.35)}
 .flagend{position:absolute;right:4px;top:1px;font-size:17px}
-.tdot{position:absolute;top:3px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 3px #5a4fa066,inset -2px -2px 3px rgba(0,0,0,.14);transition:left .5s linear}
+.tdot{position:absolute;top:3px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 3px #5a4fa066,inset -2px -2px 3px rgba(0,0,0,.14);left:0}
 .tdot.me{width:20px;height:20px;top:1px;margin-left:-10px;border-color:#ffe066;z-index:3}
 .miniboard{position:absolute;right:calc(10px + var(--sar));top:calc(46px + var(--sat));background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);color:#4a4380;border:2px solid #fff;border-radius:16px;padding:5px 10px;font-size:12px;min-width:124px;pointer-events:none;box-shadow:0 3px 0 rgba(150,140,220,.4)}
 .miniboard div{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
@@ -424,3 +424,9 @@ html.ingame,body.ingame,.screen.game{background:#8fbbd9}
 .rrow{border-bottom:1px solid #e1e8e3}.rrow.me{background:#f8ecca;border-radius:8px}
 .rev{background:#fdf5f4;border:1px solid #ecd2ce;border-radius:10px;box-shadow:none}
 @media(prefers-reduced-motion:reduce){.countdown.pop,.livefeed div{animation:none}}
+
+/* ลื่นบนมือถือ: ระหว่างเล่นไม่ใช้พื้นหลังเบลอ (การ์ดจอต้องเบลอฉาก 3 มิติใหม่ทุกเฟรม) และแยกชั้นไม่ให้แถบสถานะรบกวนฉาก */
+#scrGame .hchip,#scrGame .miniboard,#scrGame .glass,#scrGame .waitbanner,.overlay{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+#scrGame .hchip:not(.big),#scrGame .miniboard{background:rgba(14,30,22,.80)}
+#scrGame .hchip,#scrGame .miniboard{contain:layout}
+#raceTrack .tdot.me{transition:transform .6s linear}
