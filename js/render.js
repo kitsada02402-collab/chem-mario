@@ -263,12 +263,25 @@
   }
 
   /* ---------- ป้ายและเอฟเฟกต์บนชั้นตัวหนังสือของฉาก 3 มิติ (พิกัดเป็นพิกเซลจอ) ---------- */
+  var bank = {}, bankN = 0;
+  function stamp(key, k, w, h, fn) {
+    var o = bank[key]; if (o) return o; if (bankN > 160) { bank = {}; bankN = 0; }
+    var c = document.createElement('canvas'), x; c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); x = c.getContext('2d'); x.scale(k, k); fn(x); bankN++; return (bank[key] = { c: c, w: c.width / k, h: c.height / k });
+  }
   function tag(ctx, name, x, y, size, strong) {
-    if (!name) return; ctx.font = '600 ' + size + 'px ' + FONT; ctx.textAlign = 'center'; var w = ctx.measureText(name).width + size * 1.1, h = size * 1.5;
+    if (!name) return; var k = ctx.getTransform ? ctx.getTransform().a : 1, id = name + '|' + size + '|' + (strong ? 1 : 0) + '|' + k, o = bank[id];
+    if (!o) { ctx.font = '600 ' + size + 'px ' + FONT; var tw = ctx.measureText(name).width + size * 1.1; o = stamp(id, k, tw + 2, size * 1.5 + 2, function (g) { tagRaw(g, name, tw / 2 + 1, size * 1.5 + 1, size, strong); }); }
+    ctx.drawImage(o.c, x - o.w / 2, y - size * 1.5 - 1, o.w, o.h);
+  }
+  function think(ctx, x, y) {
+    var k = ctx.getTransform ? ctx.getTransform().a : 1, o = stamp('?|' + k, k, 44, 46, function (g) { thinkRaw(g, 22, 20); }); ctx.drawImage(o.c, x - 22, y - 20, o.w, o.h);
+  }
+  function tagRaw(ctx, name, x, y, size, strong) {
+    ctx.font = '600 ' + size + 'px ' + FONT; ctx.textAlign = 'center'; var w = ctx.measureText(name).width + size * 1.1, h = size * 1.5;
     ctx.fillStyle = strong ? 'rgba(12,28,20,.78)' : 'rgba(12,28,20,.50)'; rr(ctx, x - w / 2, y - h, w, h, h / 2); ctx.fill();
     ctx.fillStyle = strong ? '#ffe08a' : '#ffffff'; ctx.fillText(name, x, y - h * 0.29);
   }
-  function think(ctx, x, y) {
+  function thinkRaw(ctx, x, y) {
     ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
     ctx.beginPath(); ctx.arc(x, y, 12, 0, 6.2832); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.beginPath(); ctx.arc(x - 9, y + 13, 3.4, 0, 6.2832); ctx.fill();
     ctx.font = '800 16px ' + FONT; ctx.textAlign = 'center'; ctx.fillStyle = '#c2571a'; ctx.fillText('?', x, y + 6);

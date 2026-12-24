@@ -10,7 +10,7 @@
   var VIEW_H = 8.3;                 // ความสูงของภาพ (ช่อง) ที่ระนาบผู้เล่น
   var FOV = 27, SCALE = .93;         // ขนาดคนเทียบช่องตาราง (สูง ~1.55 ช่อง)
   var R = null, canvas = null, scene = null, cam = null, sun = null, hemi = null, env = null, tex = {}, mat = {}, geo = {}, ok = null, host = null;
-  var W = 640, Hh = 360, dpr = 1, Q = 3, qLock = false, ftAcc = 0, ftN = 0, uT = { value: 0 }, IMG = window.IMG_BASE || 'img/';
+  var W = 640, Hh = 360, dpr = 1, Q = 3, qLock = false, uT = { value: 0 }, IMG = window.IMG_BASE || 'img/';
   var lv = null, chunks = {}, world = null, back = null, roomG = null, castleG = null, doorM = null, boardTex = null, boardMsg = null, coinMesh = null, enemyM = [], avs = {}, flags = [], shadowBlob = null, camS = { x: 0, y: 0, init: false };
   var tmpM = new T3.Matrix4(), tmpQ = new T3.Quaternion(), tmpV = new T3.Vector3(), tmpS = new T3.Vector3(), tmpE = new T3.Euler(), UP = new T3.Vector3(0, 1, 0);
 
@@ -26,11 +26,11 @@
     if (R) return true; if (!supported()) return false;
     canvas = document.createElement('canvas'); canvas.className = 'gl3d';
     try { R = new T3.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) { ok = false; R = null; return false; }
-    var mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), sv = 0; try { sv = +localStorage.getItem('mario_q4') || 0; } catch (e) { }
-    Q = mob ? 2 : 3; if (sv && sv - 1 < Q) Q = sv - 1;
-    var fq = /[?&]q=(\d)/.exec(location.search); if (fq) { Q = +fq[1]; qLock = true; }
+    var mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)), sv = null; try { sv = (localStorage.getItem('mario_q5') || '').split(','); } catch (e) { }
+    lvl = mob ? 1 : 0; if (sv && sv.length === 2) lvl = Math.max(lvl, Math.min(LV.length - 1, (+sv[0] || 0) - (Date.now() - sv[1] > 2592e5 ? 1 : 0)));   // จำระดับที่ลื่นของเครื่องนี้ (เกิน 3 วันลองขยับขึ้นหนึ่งขั้น)
+    var fq = /[?&]q=(\d)/.exec(location.search); if (fq) { lvl = [5, 4, 1, 0][+fq[1]] || 0; qLock = true; } Q = LV[lvl][0]; playLvl = lvl;
     R.outputColorSpace = T3.SRGBColorSpace; R.toneMapping = T3.ACESFilmicToneMapping; R.toneMappingExposure = 1.12;
-    R.shadowMap.enabled = true; R.shadowMap.type = T3.PCFSoftShadowMap; R.shadowMap.autoUpdate = true;
+    R.shadowMap.enabled = true; R.shadowMap.type = T3.PCFSoftShadowMap; R.shadowMap.autoUpdate = false;
     canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); });
     scene = new T3.Scene(); scene.fog = new T3.Fog(0xb4d2e8, 45, 330);
     cam = new T3.PerspectiveCamera(FOV, 16 / 9, 1, 420);
@@ -39,18 +39,38 @@
     makeEnv(); makeMats(); makeBack(); applyQ();
     return true;
   }
+  /* ---------- ระดับคุณภาพ [แสงเงา, ความละเอียดสูงสุด] ลดความละเอียดก่อน ปิดเงาเป็นลำดับท้าย ---------- */
+  var LV = [[3, 2], [2, 1.75], [2, 1.4], [2, 1.15], [1, 1.15], [0, .9]], lvl = 0, playLvl = 0, shQ = -1;
   function applyQ() {
-    var s = Q === 3 ? 2048 : 1024; sun.castShadow = Q > 1; sun.shadow.mapSize.set(s, s); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-    dpr = Math.min([1.15, 1.6, 1.75, 2][Q], window.devicePixelRatio || 1); if (host) size(W, Hh);
+    Q = LV[lvl][0]; dpr = Math.min(LV[lvl][1], window.devicePixelRatio || 1); var s = Q === 3 ? 2048 : 1024; sun.castShadow = Q > 1;
+    if (shQ !== s) { shQ = s; sun.shadow.mapSize.set(s, s); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+    if (host) size(W, Hh);
   }
-  // เครื่องช้า: ลดคุณภาพเองทีละขั้น (เงา ความละเอียด) เพื่อให้ภาพลื่น
-  var pfL = 0, pfS = 0, slow = 0;
-  function perf() {
-    var n = performance.now(), d = n - pfL; pfL = n; if (qLock || Q === 0) return;
-    if (d > 1200) { ftAcc = ftN = 0; pfS = n + 4000; return; }   // เพิ่งเปิดฉาก/กลับมาจากพักจอ: ข้ามช่วงโหลด
-    if (n < pfS) return; ftAcc += d; ftN++;
-    if (ftAcc >= 2500) { var av = ftAcc / ftN; ftAcc = ftN = 0; slow = av > 27 ? slow + 1 : 0; if (slow >= 2) { slow = 0; Q--; try { localStorage.setItem('mario_q4', Q + 1); } catch (e) { } applyQ(); pfS = n + 2000; } }
+  function setLvl(n) { lvl = n; applyQ(); shNow = 3; }
+  // ลดหนึ่งขั้น (ข้ามขั้นที่เครื่องนี้ไม่ต่างจากเดิม)
+  function lower() {
+    var pr = window.devicePixelRatio || 1, n = lvl; while (n < LV.length - 1) { n++; if (LV[n][0] !== LV[lvl][0] || Math.min(LV[n][1], pr) < Math.min(LV[lvl][1], pr) - .01) break; } if (n === lvl) return false;
+    if (Q > 1 && LV[n][0] < 2) { if (!cmp) { cmp = { n: n, t: performance.now() }; sun.castShadow = false; if (kit && world) world.add(kit); R.compile(scene, cam); if (kit) world && world.remove(kit); sun.castShadow = true; } return true; }   // ปิดเงาต้องใช้ชุดคำสั่งใหม่: ให้การ์ดจอเตรียมเบื้องหลังก่อน แล้วค่อยสลับ
+    setLvl(n); return true;
   }
+  var ftB = [], pfL = 0, pfS = 0, slow = 0, cmp = null, capTry = null, shNow = 3, shT = 0;
+  /* เฝ้าดูจังหวะเฟรมทุก ~1.2 วิ: ถ้าเฟรมมาช้ากว่ากำหนดบ่อย ลดความละเอียดทันทีก่อนที่ผู้เล่นจะรู้สึกสะดุด */
+  function perf(play, skip) {
+    var n = performance.now(), d = n - pfL; pfL = n;
+    if (cmp) { var rdy = (R.info.programs || []).every(function (p) { return !p.isReady || p.isReady(); }); if (rdy || n - cmp.t > 3000) { var c = cmp.n; cmp = null; setLvl(c); if (play) keepLvl(); pfS = n + 1200; ftB.length = 0; } return; }
+    if (qLock || skip || d > 250) { ftB.length = 0; if (d > 250) pfS = n + 1500; return; } if (n < pfS) return;
+    ftB.push(d); ftB.sum = (ftB.length === 1 ? 0 : ftB.sum) + d; if (ftB.sum < 1200) return;
+    var a = ftB.slice().sort(function (x, y) { return x - y; }), p10 = a[a.length * .1 | 0], med = a[a.length >> 1], late = a.filter(function (x) { return x > 25; }).length / a.length; ftB.length = 0;
+    var bad = late > .10 || med > 19.5; slow = bad ? slow + 1 : 0;
+    if (!bad && capTry) { capTry = null; if (play) keepLvl(); }
+    if (slow < 2) return; slow = 0;
+    if (p10 > 27) {   // นิ่งที่ ~30 ภาพ/วิ: อาจเป็นโหมดประหยัดพลังงานที่ล็อกไว้ ลองลด 2 ขั้น ถ้าไม่ดีขึ้นให้คืนภาพคมเดิม
+      if (!capTry) capTry = { l: lvl, k: 0 }; if (capTry.k++ >= 2) { setLvl(capTry.l); capTry = null; qLock = true; return; }
+      if (!lower()) capTry = null; pfS = n + 800; return;
+    }
+    if (lower() && play && !cmp) keepLvl(); pfS = n + 800;
+  }
+  function keepLvl() { playLvl = lvl; try { localStorage.setItem('mario_q5', lvl + ',' + Date.now()); } catch (e) { } }
   function makeEnv() {   // แสงสะท้อนรอบทิศจากท้องฟ้าจำลอง
     var s = new T3.Scene(), g = new T3.SphereGeometry(10, 24, 16), m = new T3.ShaderMaterial({ side: T3.BackSide, vertexShader: 'varying vec3 p; void main(){p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader: 'varying vec3 p; void main(){ vec3 d=normalize(p); vec3 c=mix(vec3(.85,.93,1.),vec3(.28,.50,.86),smoothstep(0.,.8,d.y)); c=mix(c,vec3(.30,.31,.18),smoothstep(.02,-.12,d.y)); float s=max(dot(d,normalize(vec3(-.45,.75,.5))),0.); c+=vec3(1.,.9,.7)*(pow(s,400.)*40.+pow(s,12.)*.7); gl_FragColor=vec4(c,1.); }' });
@@ -218,7 +238,7 @@
     lv.checkpoints.forEach(function (cp, i) { if (cp.tx >= x0 && cp.tx < x0 + CH) G.add(flagPole(cp.tx + .3, -.9, 1.9, .95, .55, i)); });
     var fx = lv.finishX / TS; if (fx >= x0 && fx < x0 + CH) G.add(flagPole(fx + .1, -.35, 7, 1.9, 1.15, -1));
     var ca = lv.castleX / TS; if (ca >= x0 && ca < x0 + CH) G.add(castle(ca + 2));
-    world.add(G); chunks[ci] = C;
+    G.traverse(function (m) { if (m !== G && !m.isGroup) { m.updateMatrix(); m.matrixAutoUpdate = false; } }); flags.forEach(function (f) { f.f.matrixAutoUpdate = true; }); C.on = false; chunks[ci] = C; cold.push(C); return C;
   }
   function mh(x, z) { var d = -z - 3.4; return -.55 + Math.min(1, d / 8) * .5 + d * .055 + Math.sin(x * .13 + z * .2) * .35 * Math.min(1, d / 5) + Math.sin(x * .31 - z * .11) * .18 * Math.min(1, d / 5); }
   function meadow(x0) { var nx = 10, nz = 12, p = [], u = [], ix = []; for (var i = 0; i <= nx; i++) for (var j = 0; j <= nz; j++) { var x = x0 + CH * i / nx, t = j / nz, z = -3.0 - t * t * 58; p.push(x, mh(x, z), z); u.push(x * .22, -z * .22); } for (i = 0; i < nx; i++) for (j = 0; j < nz; j++) { var a = i * (nz + 1) + j; ix.push(a, a + nz + 1, a + 1, a + nz + 1, a + nz + 2, a + 1); } var g = buf(p, u, ix), n = g.attributes.normal; for (i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); var m = new T3.Mesh(g, mat.grass); m.receiveShadow = true; return m; }
@@ -289,24 +309,43 @@
     if (!init()) return false; closeLevel(); lv = level; world = new T3.Group(); scene.add(world); flags = []; roomG = room(); world.add(roomG); camS.init = false;
     coinMesh = new T3.InstancedMesh(geo.coin, mat.gold, 60); coinMesh.frustumCulled = false; coinMesh.castShadow = true; coinMesh.count = 0; world.add(coinMesh);
     if (!geo.slime) { geo.slime = slimeGeo(); mat.slime = [0xd9571f, 0x7a35b8, 0x2f9a48].map(function (c) { var m = new T3.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: .13, metalness: 0 }); m.userData.c = c; var C = new T3.Color(c); m.onBeforeCompile = function (s) { s.uniforms.uC = { value: C }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uC;').replace('#include <color_fragment>', 'float isB=step(vColor.r,.001); diffuseColor.rgb=mix(vColor.rgb,uC,isB);').replace('#include <emissivemap_fragment>', 'float fr=1.-abs(dot(normalize(vViewPosition),normal)); totalEmissiveRadiance+=uC*isB*(pow(fr,2.2)*.95+.10);'); }; return m; }); }
-    enemyM = []; return true;
+    enemyM = []; if (lvl !== playLvl && !qLock) setLvl(playLvl); makeKit();
+    // สร้างฉากทั้งด่านไว้ตั้งแต่ก่อนออกวิ่ง (จำกัดเวลาโหลด ที่เหลือทยอยทำ) จะได้ไม่สะดุดกลางทาง
+    var t0 = performance.now(), n = Math.floor((lv.W + 20) / CH); for (var i = -1; i <= n && i < KEEP && performance.now() - t0 < 700; i++) buildChunk(i); last = n; shNow = 3; return true;
+  }
+  var cold = [], KEEP = 60, last = 0, kit = null, warmCam = null, fno = 0;
+  // ชุดวัตถุที่จะเจอระหว่างทาง วาดจิ๋วไว้หนึ่งครั้งตอนเริ่ม ให้การ์ดจอเตรียมคำสั่งครบก่อน
+  function makeKit() {
+    kit = new T3.Group(); function a(g, m) { var o = new T3.Mesh(g, m); o.castShadow = true; kit.add(o); }
+    mat.slime.forEach(function (m) { a(geo.slime, m); }); a(geo.q, mat.used); a(geo.q, mat.q); a(geo.qf, mat.brass); a(geo.blob, mat.blob); var co = new T3.InstancedMesh(geo.coin, mat.gold, 1); co.setMatrixAt(0, new T3.Matrix4()); co.castShadow = true; kit.add(co);
+    kit.traverse(function (o) { o.frustumCulled = false; }); kit.scale.setScalar(.0005); kit.userData.fresh = true;
+  }
+  // ส่งข้อมูลฉากใหม่เข้าการ์ดจอล่วงหน้า โดยวาดลงจุดเดียวแล้วล้างทิ้ง
+  function warm() {
+    var L_ = cold.length > 3 && fno > 2 ? cold.splice(0, 1) : cold.splice(0, cold.length), hid = [], F = [];
+    world.children.forEach(function (o) { if (o.visible) { hid.push(o); o.visible = false; } });
+    L_.forEach(function (C) { C.g.visible = true; world.add(C.g); C.g.traverse(function (o) { if (o.frustumCulled) { o.frustumCulled = false; F.push(o); } }); });
+    R.shadowMap.needsUpdate = false; R.setViewport(0, 0, 1, 1); R.render(scene, cam); R.setViewport(0, 0, W, Hh);
+    F.forEach(function (o) { o.frustumCulled = true; }); L_.forEach(function (C) { if (!C.on) world.remove(C.g); }); hid.forEach(function (o) { o.visible = true; });
   }
   function slimeGeo() {
     var col = { a: [0, 0, 0], b: [.95, .94, .90], c: [.012, .009, .012], d: [3, 3, 3], e: [.10, .03, .02] }, a = Avatar.loPart('x_slime').map(function (s) { var p = new Float32Array(s.n * 3), n = new Float32Array(s.n * 3), c = new Float32Array(s.n * 3), ix = new Uint16Array(s.m), mt = s.m / 3, i; for (i = 0; i < s.n; i++) { p[i * 3] = s.p[i] / 65535 * 2 - 1; p[i * 3 + 1] = s.p[s.n + i] / 65535 * 2 - .1; p[i * 3 + 2] = s.p[2 * s.n + i] / 65535 * 2 - 1; n[i * 3] = s.no[i] / 127; n[i * 3 + 1] = s.no[s.n + i] / 127; n[i * 3 + 2] = s.no[2 * s.n + i] / 127; c.set(col[s.zone], i * 3); } for (i = 0; i < mt; i++) { ix[i * 3] = s.ix[i]; ix[i * 3 + 1] = s.ix[mt + i]; ix[i * 3 + 2] = s.ix[2 * mt + i]; } var g = new T3.BufferGeometry(); g.setAttribute('position', new T3.BufferAttribute(p, 3)); g.setAttribute('normal', new T3.BufferAttribute(n, 3)); g.setAttribute('color', new T3.BufferAttribute(c, 3)); g.setIndex(new T3.BufferAttribute(ix, 1)); return g; });
     return T3.mergeGeometries(a);
   }
   function closeLevel() {
-    Object.keys(avs).forEach(dropAv); Object.keys(chunks).forEach(function (k) { own(chunks[k].g); }); chunks = {}; if (coinMesh) { coinMesh.dispose(); coinMesh = null; } if (world) { own(world); scene.remove(world); } world = null; lv = null; doorM = null; enemyM = []; flags = [];
+    Object.keys(avs).forEach(dropAv); Object.keys(chunks).forEach(function (k) { own(chunks[k].g); }); chunks = {}; cold = []; kit = null; fno = 0; cmp = null; if (sun) sun.castShadow = Q > 1; if (coinMesh) { coinMesh.dispose(); coinMesh = null; } if (world) { own(world); scene.remove(world); } world = null; lv = null; doorM = null; enemyM = []; flags = [];
   }
+  function dropChunk(n) { var G = chunks[n].g; own(G); world.remove(G); cold = cold.filter(function (C) { return C !== chunks[n]; }); flags = flags.filter(function (f) { var p = f.f; while (p) { if (p === G) return false; p = p.parent; } return true; }); delete chunks[n]; }
   function dropAv(k) { if (avs[k]) { avs[k].a.dispose(); if (avs[k].b) world && world.remove(avs[k].b); delete avs[k]; } }
   function attach(h) { if (!init()) return false; host = h; if (canvas.parentNode !== h) h.insertBefore(canvas, h.firstChild); return true; }
-  function size(w, h) { W = w; Hh = h; if (!R) return; R.setPixelRatio(dpr); R.setSize(w, h, true); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  var szK = '';
+  function size(w, h) { W = w; Hh = h; if (!R) return; var k = w + '|' + h + '|' + dpr; if (k !== szK) { szK = k; R.setPixelRatio(dpr); R.setSize(w, h, true); } cam.aspect = w / h; cam.updateProjectionMatrix(); }
 
   /* ---------- วาดหนึ่งเฟรม ----------
    * o: { cx: กึ่งกลางภาพ (px เกม), fy: ความสูงเท้าคนที่ตาม (px เกม), dt, time, door, msg, cp, finished, bump, players:[{id,x,y,h,f,a,vx,vy,av,hi,z,hide,blink}] } */
   function draw(o) {
-    if (!lv) return; var dt = o.dt; uT.value = o.time; perf(dt);
-    var cx = o.cx / TS, foot = Math.max(0, (GY * TS - o.fy) / TS), ty = Math.max(0, foot - 3.2) * .78, k = camS.init ? Math.min(1, dt * 4) : 1; if (foot > 20) ty = 0; camS.y += (ty - camS.y) * k; camS.init = true; camS.x = cx;
+    if (!lv) return; var dt = o.dt; uT.value = o.time; perf(true, o.slow); fno++;
+    var cx = o.cx / TS, foot = Math.max(0, (GY * TS - o.fy) / TS), ty = Math.max(0, foot - 3.2) * .78, k = camS.init ? 1 - Math.exp(-dt * 4) : 1; if (foot > 20) ty = 0; camS.y += (ty - camS.y) * k; camS.init = true; camS.x = cx;
     var D = VIEW_H / 2 / Math.tan(FOV * Math.PI / 360), by = VIEW_H / 2 - 2.05 + camS.y; cam.position.set(cx, by + 2.5, D * .985); cam.lookAt(cx, by, 0); cam.updateMatrixWorld();
     moveBack(cx); var hw = VIEW_H * cam.aspect / 2;
     // แสงอาทิตย์ตามกล้อง (ปัดตำแหน่งให้ตรงพิกเซลเงา กันเงาสั่น)
@@ -315,11 +354,16 @@
     // ท่อนด่าน: สร้างทีละท่อนต่อเฟรม (ท่อนที่เห็นอยู่สร้างทันที)
     var c0 = Math.floor((cx - hw - 6) / CH), c1 = Math.floor((cx + hw + 9) / CH), v0 = Math.floor((cx - hw - 1) / CH), v1 = Math.floor((cx + hw + 1) / CH), made = 0, i;
     for (i = v0; i <= v1; i++) if (!chunks[i]) buildChunk(i); for (i = c0; i <= c1 && !made; i++) if (!chunks[i]) { buildChunk(i); made = 1; }
-    Object.keys(chunks).forEach(function (n) { if (n < c0 - 1 || n > c1 + 1) { own(chunks[n].g); world.remove(chunks[n].g); flags = flags.filter(function (f) { var p = f.f; while (p) { if (p === chunks[n].g) return false; p = p.parent; } return true; }); delete chunks[n]; } });
+    if (!made && (fno % (o.door < 1 ? 3 : 45)) === 0) for (i = c1 + 1; i <= Math.min(last, c1 + KEEP - 8); i++) if (!chunks[i]) { buildChunk(i); break; }
+    for (var ck in chunks) {
+      var Ck = chunks[ck], near = ck >= c0 - 1 && ck <= c1 + 1; if (near !== Ck.on) { Ck.on = near; if (near) world.add(Ck.g); else world.remove(Ck.g); }
+      if (!near && (ck < c0 - 12 || ck > c1 + KEEP)) { dropChunk(ck); }
+    }
+    if (cold.length) warm();
     roomG.visible = cx - hw < DOOR_X + 6; if (roomG.visible) { board(o.msg); if (doorM) doorM.position.y = 1.5 + 3.05 * (o.door || 0); }
     // กล่องคำถามและอิฐที่ถูกชน
     for (var n in chunks) {
-      var C = chunks[n]; for (i = 0; i < C.q.length; i++) { var q = C.q[i], us = lv.tiles[q.key] === T.USED, bp = o.bump && o.bump[q.key]; if (us !== q.used) { q.used = us; q.box.material = us ? mat.used : mat.q; q.fr.material = us ? mat.used : mat.brass; } q.g.position.y = q.y + (bp ? Math.sin(Math.min(1, bp / .16) * Math.PI) * .28 : us ? 0 : Math.sin(o.time * 2.2 + q.x) * .045); q.g.rotation.y = us ? 0 : Math.sin(o.time * 1.1 + q.x) * .20; }
+      var C = chunks[n]; if (!C.on) continue; for (i = 0; i < C.q.length; i++) { var q = C.q[i], us = lv.tiles[q.key] === T.USED, bp = o.bump && o.bump[q.key]; if (us !== q.used) { q.used = us; q.box.material = us ? mat.used : mat.q; q.fr.material = us ? mat.used : mat.brass; } q.g.position.y = q.y + (bp ? Math.sin(Math.min(1, bp / .16) * Math.PI) * .28 : us ? 0 : Math.sin(o.time * 2.2 + q.x) * .045); q.g.rotation.y = us ? 0 : Math.sin(o.time * 1.1 + q.x) * .20; }
       if (C.bricks && (o.bump || C.dirty)) { var any = false; if (o.bump) for (var bk in o.bump) { var b = C.blocks[bk]; if (b) { any = true; tmpM.makeTranslation(b[2], b[3] + Math.sin(Math.min(1, o.bump[bk] / .12) * Math.PI) * .2, 0); C.bricks.setMatrixAt(b[1], tmpM); } } if (any || C.dirty) { if (!any) for (bk in C.blocks) { b = C.blocks[bk]; tmpM.makeTranslation(b[2], b[3], 0); C.bricks.setMatrixAt(b[1], tmpM); } C.bricks.instanceMatrix.needsUpdate = true; C.dirty = any; } }
     }
     // เหรียญ
@@ -333,18 +377,21 @@
     // ธง
     flags.forEach(function (f) { if (f.i >= 0) { var on = o.cp >= f.i; if (on !== f.on) { f.on = on; var cv2 = f.f.material.map.image, x = cv2.getContext('2d'); x.fillStyle = on ? '#1f8a4c' : '#8b939c'; x.fillRect(0, 0, 128, 80); x.fillStyle = '#fff'; x.fillText(String(f.i + 1), 64, 42); f.f.material.map.needsUpdate = true; } } else { var y = o.finished ? 1.7 : f.top; f.f.position.y += (y - f.f.position.y) * Math.min(1, dt * 1.6); } });
     // คน
-    var seen = {}; o.players.forEach(function (p) {
-      var x = p.x / TS + 1 / 3, on = !p.hide && Math.abs(x - cx) < hw + 1.5; if (!on) { if (avs[p.id]) { avs[p.id].a.root.visible = false; if (avs[p.id].b) avs[p.id].b.visible = false; seen[p.id] = 1; } return; }
+    var seen = {}, born = 0, crowd = o.players.length > 12 && Q < 3; o.players.forEach(function (p, pi) {
+      var x = p.x / TS + 1 / 3, on = !p.hide && Math.abs(x - cx) < hw + 1.5; if (!on) { var Z = avs[p.id]; if (Z) { if (Z.a.root.parent) { world.remove(Z.a.root); world.remove(Z.b); } seen[p.id] = 1; return; } if (p.hide || born || fno % 6) return; }   // นอกจอ: ถอดออกจากฉาก  คนใหม่: สร้างเตรียมไว้ทีละคน
       var A = avs[p.id], key = (Avatar.valid(p.av) ? p.av : Avatar.fallback(p.id)); if (A && (A.key !== key || A.hi !== !!p.hi)) { dropAv(p.id); A = null; }
-      if (!A) { A = avs[p.id] = { key: key, hi: !!p.hi, a: Avatar.create(key, { hi: p.hi && Q > 0 }), r: p.f < 0 ? -1 : 1, z: p.z || 0, t: 0 }; A.a.root.scale.setScalar(SCALE); world.add(A.a.root); if (Q < 2 || !p.hi) { A.b = new T3.Mesh(geo.blob, mat.blob); A.b.renderOrder = 2; world.add(A.b); } if (!p.hi) A.a.mesh.castShadow = Q === 3; }
+      if (!A) { if (born && p.id !== o.players[o.players.length - 1].id && !p.hi) return; born = 1; A = avs[p.id] = { key: key, hi: !!p.hi, a: Avatar.create(key, { hi: p.hi && Q > 2 }), r: p.f < 0 ? -1 : 1, z: p.z || 0, dt: 0 }; A.a.root.scale.setScalar(SCALE); A.b = new T3.Mesh(geo.blob, mat.blob); A.b.renderOrder = 2; if (!p.hi) A.a.mesh.castShadow = Q === 3; }
+      if (!on) { seen[p.id] = 1; return; } if (!A.a.root.parent) { world.add(A.a.root); world.add(A.b); }
       seen[p.id] = 1; A.a.root.visible = !(p.blink); var y = (GY * TS - p.y - (p.h || 36)) / TS, pose = p.a === 'walk' ? 'run' : p.a === 'jump' ? 'jump' : p.a === 'ask' ? 'think' : p.a === 'hurt' ? 'hurt' : p.a === 'cheer' ? 'cheer' : 'idle', front = pose === 'think' || pose === 'cheer';
       var want = front ? .35 * p.f : p.f * (Math.PI / 2 - (pose === 'idle' ? .62 : .30)); A.r += (want - A.r) * Math.min(1, dt * 13); A.a.root.rotation.set(0, A.r, 0, 'YXZ'); A.a.root.position.set(x, y, A.z);
       if (p.flip) { var th = 6.28318 * (1 - Math.pow(1 - p.flip, 1.7)), hc = .85 * SCALE; A.a.root.rotation.x = th; A.a.root.position.set(x - Math.sin(A.r) * Math.sin(th) * hc, y + hc * (1 - Math.cos(th)), A.z - Math.cos(A.r) * Math.sin(th) * hc); }
-      A.a.update(dt, pose, { speed: Math.abs(p.vx === undefined ? 120 : p.vx) / TS / 1.9, vy: (p.vy || 0) / 420 });
-      if (A.b) { var gy = groundY(x, y); A.b.visible = gy !== null && !p.blink && (Q < 3 || p.hi === false); if (gy !== null) { var hh = Math.max(0, y - gy), s = Math.max(.25, 1 - hh / 5) * 1.05; A.b.position.set(x, gy + .02, A.z); A.b.scale.set(s, 1, s * .7); } }
+      A.dt += dt; if (!crowd || p.hi || (pi + fno) & 1) { A.a.update(A.dt, pose, { speed: Math.abs(p.vx === undefined ? 120 : p.vx) / TS / 1.9, vy: (p.vy || 0) / 420 }); A.dt = 0; }
+      if (A.b) { var gy = groundY(x, y); A.b.visible = gy !== null && !p.blink && (Q < 2 || !p.hi); if (gy !== null) { var hh = Math.max(0, y - gy), s = Math.max(.25, 1 - hh / 5) * 1.05; A.b.position.set(x, gy + .02, A.z); A.b.scale.set(s, 1, s * .7); } }
     });
     Object.keys(avs).forEach(function (k) { if (!seen[k]) dropAv(k); });
-    R.render(scene, cam);
+    // เงา: เครื่องแรงคำนวณทุกเฟรม มือถือเฟรมเว้นเฟรม (ฉากไม่ขยับ ตามองไม่ออก)
+    if (shNow > 0) shNow--; R.shadowMap.needsUpdate = Q > 2 || shNow > 0 || (fno & 1) === 0; if (kit && kit.userData.fresh) { kit.position.set(cx, 1, 0); world.add(kit); }
+    R.render(scene, cam); if (kit && kit.userData.fresh) { kit.userData.fresh = false; world.remove(kit); }
   }
   function groundY(x, y) { var tx = Math.floor(x), ty = Math.max(0, Math.floor(GY - y - .05)); for (; ty < H; ty++) { var t = tl(tx, ty); if (t && t !== T.DOOR && t !== T.WALL) return GY - ty; } return null; }
   function project(px, py, z) { tmpV.set(px / TS, (GY * TS - py) / TS, z || 0).project(cam); return { x: (tmpV.x + 1) / 2 * W, y: (1 - tmpV.y) / 2 * Hh }; }
@@ -365,7 +412,7 @@
   function setStage(i, s) { if (!st) return; var S = st, old = S.avs[i]; if (old && old.str === s) return; var n = S.o.list.length, a = Avatar.create(s, { hi: true, onReady: function () { if (old) old.dispose(); if (S.pend && S.pend[i] !== a) return; a.root.visible = true; } }); S.pend = S.pend || {}; if (S.pend[i] && S.pend[i] !== old) S.pend[i].dispose(); S.pend[i] = a; if (old) { a.root.visible = false; a.t = old.t; a.cur = old.cur; } a.root.position.set((i - (n - 1) / 2) * (S.o.dx || .9), 0, (i % 2 ? -.45 : 0)); S.avs[i] = a; S.g.add(a.root); }
   var HP = ['wave', 'model', 'idle', 'cheer', 'model', 'wave'];
   function stageFrame(S, dt) {
-    var w = S.h.clientWidth, h = S.h.clientHeight; if (w < 2 || h < 2) return; if (w !== W || h !== Hh || S.dp !== dpr) { S.dp = dpr; size(w, h); } uT.value = S.t; perf(dt);
+    var w = S.h.clientWidth, h = S.h.clientHeight; if (w < 2 || h < 2) return; if (w !== W || h !== Hh || S.dp !== dpr) { S.dp = dpr; size(w, h); } uT.value = S.t; perf(false); R.shadowMap.needsUpdate = true;
     var d = S.o.mode === 'dress', as = w / h; S.zoom += (S.tz - S.zoom) * Math.min(1, dt * 6); S.focusY += (S.ftY - S.focusY) * Math.min(1, dt * 6); if (d) { S.yaw += (S.tyaw - S.yaw) * Math.min(1, dt * 9); }
     var vh = d ? 2.15 - 1.42 * S.zoom : Math.max(S.o.vh || 2.5, (S.o.list.length * (S.o.dx || .9) + .5) / as), rs = d ? Math.min(.3, 62 / h) : 0; vh /= 1 - rs * .85; var ds = vh / 2 / Math.tan(FOV * Math.PI / 360), fy = d ? S.focusY - vh * rs * .42 : vh * (S.o.fy || .34); var ox = d ? 0 : vh * as * (S.o.ox || 0); cam.position.set(ox, fy + (d ? .16 : .35), ds); cam.lookAt(ox, fy, 0); cam.updateMatrixWorld();
     var sc = sun.shadow.camera; if (sc.right !== 4) { sc.left = -4; sc.right = 4; sc.top = 4; sc.bottom = -4; sc.near = 1; sc.far = 40; sc.updateProjectionMatrix(); } sun.target.position.set(0, .8, 0); sun.position.set(-5, 11, 9);
@@ -382,5 +429,5 @@
   var S_G = 1 / 1.05;
 
   window.World3D = { supported: supported, init: init, attach: attach, size: size, open: open, close: closeLevel, draw: draw, project: project, unproject: unproject, VIEW_H: VIEW_H, stage: stage, stageStop: stageStop, setStage: setStage, stageState: function () { return st; }, portraits: portraits,
-    quality: function () { return Q; }, info: function () { return R && R.info.render; }, canvas: function () { return canvas; }, stats: function () { return { avatars: Object.keys(avs).length, chunks: Object.keys(chunks).length }; } };
+    quality: function () { return Q; }, level: function () { return lvl; }, info: function () { return R && R.info.render; }, canvas: function () { return canvas; }, stats: function () { return { avatars: Object.keys(avs).length, chunks: Object.keys(chunks).length }; } };
 })();

@@ -51,13 +51,10 @@
   function setPos(uid, str) {
     if (!str) return;
     var p = String(str).split(','), g = pos[uid] || (pos[uid] = { x: 0, y: 0, init: false, buf: [], gap: 0.3, last: 0, delay: 0.3 });
-    var t = nowS(), sm = { t: t, x: +p[0], y: +p[1], f: +p[2] || 1, a: +p[3] || 0, vx: +p[4] || 0, vy: +p[5] || 0 };
-    if (g.last) { var gp = t - g.last; if (gp > 0.015) g.gap = g.gap * 0.75 + Math.min(gp, 0.6) * 0.25; }
-    g.last = t;
-    g.buf.push(sm); if (g.buf.length > 60) g.buf.shift();
+    var sm = { x: +p[0], y: +p[1], f: +p[2] || 1, a: +p[3] || 0, vx: +p[4] || 0, vy: +p[5] || 0 };
+    Level.trackPush(g, sm, nowS());
     g.tx = sm.x; g.ty = sm.y; g.f = sm.f; g.a = sm.a;
     if (!g.init) { g.x = sm.x; g.y = sm.y; g.init = true; }
-    g.delay = Math.max(0.1, Math.min(0.55, g.gap * 1.5));
     rateN++;
   }
   // สถานะด่านจริงของคนที่กำลังดู
@@ -68,22 +65,6 @@
     v.buf.push({ t: nowS(), ex: en.map(function (x) { return parseInt(x, 10) || 0; }), dead: en.map(function (x) { return /x$/.test(x); }), coins: seg[1] || '', used: seg[2] || '' });
     if (v.buf.length > 40) v.buf.shift();
     v.last = nowS();
-  }
-  // ตำแหน่ง ณ เวลา rt จากตัวอย่างที่เก็บไว้
-  function sample(g, rt) {
-    var b = g.buf, n = b.length, i;
-    while (n > 3 && b[1].t < rt - 1) { b.shift(); n--; }
-    var o = { x: b[0].x, y: b[0].y, f: b[0].f, a: b[0].a };
-    if (n === 1 || rt <= b[0].t) return o;
-    var last = b[n - 1];
-    if (rt >= last.t) {   // ข้อมูลล่าสุดยังมาไม่ถึง: เดินต่อตามความเร็วอีกนิด
-      var ex = Math.min(rt - last.t, 0.14);
-      return { x: last.x + (last.a === 4 ? 0 : last.vx * ex), y: last.y, f: last.f, a: last.a };
-    }
-    for (i = 0; i < n - 1; i++) if (b[i + 1].t > rt) break;
-    var A = b[i], B = b[i + 1], u = (rt - A.t) / Math.max(0.001, B.t - A.t);
-    if (Math.abs(B.x - A.x) > 150 || Math.abs(B.y - A.y) > 160) return { x: A.x, y: A.y, f: A.f, a: A.a };   // เกิดใหม่/วาร์ป ไม่ต้องไถ
-    return { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u, f: u < 0.5 ? A.f : B.f, a: u < 0.5 ? A.a : B.a };
   }
   function removePos(uid) { delete pos[uid]; delete views[uid]; }
   function setFollow(v) { follow = v || 'leader'; }
@@ -118,7 +99,7 @@
     if (started) doorAnim = Math.min(1, doorAnim + dt / 0.8); else doorAnim = Math.max(0, doorAnim - dt);
     // ตัวละครเคลื่อนนุ่มนวล
     var tnow = nowS();
-    Object.keys(pos).forEach(function (u) { var g = pos[u]; if (!g.buf.length) return; var r = sample(g, tnow - g.delay); g.x = r.x; g.y = r.y; g.f = r.f; g.a = r.a; });
+    Object.keys(pos).forEach(function (u) { var g = pos[u]; if (!g.buf.length) return; var r = Level.trackSample(g, tnow - g.delay); g.x = r.x; g.y = r.y; g.f = r.f; g.a = r.a; });
     if (tnow - rateT >= 1) { rateVal = rateN / (tnow - rateT); rateN = 0; rateT = tnow; }
     var tg = pickTargets(players);
     var fu = follow === 'leader' ? tg.leader : follow === 'last' ? tg.last : (pos[follow] ? follow : tg.leader);

@@ -281,30 +281,33 @@
     if (S.finishShown) return; S.finishShown = true;
     var st = Game.getState();
     var b = $('waitBanner');
+    b.dataset.k = '';
     b.innerHTML = '🏁 ถึงเส้นชัยแล้ว!<small>คะแนนของคุณ ' + st.score + ' · กำลังไปหน้าอันดับ</small>';
     b.classList.remove('hidden');
     setTimeout(function () { b.classList.add('hidden'); showResults(); }, 3800);
   }
 
+  var shown = {};
+  function put(id, v, html) { v = String(v); var e = $(id); if (shown[id] === v && e.dataset.k === '1') return; shown[id] = v; e.dataset.k = '1'; if (html) e.innerHTML = v; else e.textContent = v; }   // แตะหน้าจอเฉพาะเมื่อค่าเปลี่ยน กันภาพสะดุด
   function hudTick() {
     if (!S) return;
     var st = Game.getState(); if (!st) return;
     syncMe(st);
     var now = DB.now(), m = S.meta, cfg = S.cfg;
-    $('hLives').textContent = '❤️ ' + st.lives;
-    $('hCoins').textContent = '🪙 ' + st.coins;
-    $('hScore').textContent = st.score;
+    put('hLives', '❤️ ' + st.lives);
+    put('hCoins', '🪙 ' + st.coins);
+    put('hScore', st.score);
     // เวลา
-    if (cfg.endAt && cfg.startAt && now >= cfg.startAt) $('hTime').textContent = '⏱ ' + mmss(cfg.endAt - now);
-    else $('hTime').textContent = '⏱ ' + m.dur + ':00';
+    if (cfg.endAt && cfg.startAt && now >= cfg.startAt) put('hTime', '⏱ ' + mmss(cfg.endAt - now));
+    else put('hTime', '⏱ ' + m.dur + ':00');
     // อันดับ
     var rk = ranked(S.players).filter(function (p) { return p.name; }), pos = 0;
     rk.forEach(function (p, i) { if (p.uid === S.uid) pos = i + 1; });
-    $('hRank').textContent = 'อันดับ ' + (pos || '-') + '/' + rk.length;
+    put('hRank', 'อันดับ ' + (pos || '-') + '/' + rk.length);
     var mb = '';
     rk.slice(0, 3).forEach(function (p, i) { mb += '<div class="' + (p.uid === S.uid ? 'me' : '') + '"><span>' + (i + 1) + '. ' + esc(p.name) + '</span><b>' + (p.score || 0) + '</b></div>'; });
     if (pos > 3) mb += '<div class="me"><span>' + pos + '. ' + esc(S.rec.name) + '</span><b>' + st.score + '</b></div>';
-    $('miniBoard').innerHTML = mb;
+    put('miniBoard', mb, 1);
     // นับถอยหลัง / แบนเนอร์รอ
     var cd = $('countdown'), wb = $('waitBanner');
     if (cfg.startAt && now < cfg.startAt) {
@@ -315,7 +318,7 @@
     else cd.classList.add('hidden');
     if (!cfg.startAt && st.state === 'lobby') {
       var n = Object.keys(S.players).length;
-      wb.innerHTML = '🏫 ห้องเรียนเตรียมพร้อม<small>รอครูกดเริ่มเกม · มี ' + n + ' คนอยู่ในห้อง · เดินเล่นรอได้เลย</small>';
+      put('waitBanner', '🏫 ห้องเรียนเตรียมพร้อม<small>รอครูกดเริ่มเกม · มี ' + n + ' คนอยู่ในห้อง · เดินเล่นรอได้เลย</small>', 1);
       wb.classList.remove('hidden');
     } else if (!S.finishShown) wb.classList.add('hidden');
     if (S.shownRes && S.resDirty) { S.resDirty = false; renderResults(); }
@@ -329,14 +332,14 @@
   }
   function raceTick() {
     if (!S) return;
-    var tr = $('raceTrack'), ps = S.players, ids = Object.keys(ps);
+    var tr = $('raceTrack'), tw = tr.clientWidth, ps = S.players, ids = Object.keys(ps);
     var have = {};
     tr.querySelectorAll('.tdot').forEach(function (e) { have[e.dataset.u] = e; });
     ids.forEach(function (uid) {
       var p = ps[uid], el = have[uid];
       if (!el) { el = document.createElement('div'); el.className = 'tdot' + (uid === S.uid ? ' me' : ''); el.dataset.u = uid; tr.appendChild(el); }
-      el.style.background = p.color || '#999';
-      el.style.left = (clamp(uid === S.uid ? (Game.getState().maxProg * 100) : (p.prog || 0), 0, 100) * 0.93 + 2) + '%';
+      var bg = p.color || '#999'; if (el.dataset.c !== bg) { el.dataset.c = bg; el.style.background = bg; }
+      var px = Math.round((clamp(uid === S.uid ? (Game.getState().maxProg * 100) : (p.prog || 0), 0, 100) * 0.0093 + .02) * tw); if (el.dataset.x !== String(px)) { el.dataset.x = px; el.style.transform = 'translateX(' + px + 'px)'; }
       delete have[uid];
     });
     Object.keys(have).forEach(function (u) { have[u].remove(); });

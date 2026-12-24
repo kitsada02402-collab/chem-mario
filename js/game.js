@@ -86,7 +86,7 @@
     resizeSoon();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
-    lastT = performance.now(); acc = 0;
+    lastT = performance.now(); acc = 0; seen = true; keep();
     raf = requestAnimationFrame(loop);
   }
   function stop() {
@@ -108,7 +108,7 @@
     var pn = cv.parentNode, r = pn.getBoundingClientRect();
     var w = Math.max(200, pn.clientWidth || r.width), h = Math.max(120, pn.clientHeight || r.height);
     rsW = w; rsH = h;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = Math.min(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 1.6 : 2, window.devicePixelRatio || 1);
     cv.style.width = w + 'px'; cv.style.height = h + 'px';
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     scale = h / (use3d ? World3D.VIEW_H * TS : VH);
@@ -135,11 +135,26 @@
     if (!running) return;
     var dt = Math.max(0, Math.min(0.1, (t - lastT) / 1000)); lastT = t; acc += dt;
     var guard = 0;
-    while (acc >= 1 / 60 && guard++ < 8) { step(1 / 60); acc -= 1 / 60; }
+    while (acc >= STEP && guard++ < 8) { keep(); step(STEP); acc -= STEP; }
+    if (acc >= STEP) acc = 0;
     // ตรวจเป็นระยะว่ากรอบเกมเปลี่ยนขนาดโดยไม่มี event หรือไม่ (กันจอค้างขนาดเก่าบน iOS)
-    if ((++rsChk & 15) === 0 && cv) { var pn = cv.parentNode; if (Math.abs(pn.clientWidth - rsW) > 1 || Math.abs(pn.clientHeight - rsH) > 1) resize(); }
-    if (cv.parentNode.clientWidth > 2) render(dt);   // หน้าเกมถูกซ่อน (ดูสรุปผล) ไม่ต้องวาด
+    if ((++rsChk & 15) === 0 && cv) { var pn = cv.parentNode; seen = pn.clientWidth > 2; if (Math.abs(pn.clientWidth - rsW) > 1 || Math.abs(pn.clientHeight - rsH) > 1) resize(); }
+    if (seen) smooth(dt);   // หน้าเกมถูกซ่อน (ดูสรุปผล) ไม่ต้องวาด
     raf = requestAnimationFrame(loop);
+  }
+
+  /* ---------- วาดระหว่างสองก้าวคำนวณ ----------
+   * ฟิสิกส์เดินทีละ 1/60 วิ คงที่ แต่จอมีทั้ง 60/90/120 ภาพต่อวินาที จึงวาดตำแหน่งที่อยู่ระหว่างก้าวก่อนกับก้าวล่าสุด ภาพเลื่อนเท่ากันทุกเฟรม */
+  var STEP = 1 / 60, pv = { x: 0, y: 0, c: 0 }, seen = true;
+  function keep() { pv.x = P.x; pv.y = P.y; pv.c = camX; for (var i = 0; i < lv.enemies.length; i++) lv.enemies[i].px = lv.enemies[i].x; }
+  function mix(a, b, u, lim) { return a === undefined || Math.abs(b - a) > lim ? b : a + (b - a) * u; }
+  function smooth(dt) {
+    var u = Math.max(0, Math.min(1, acc / STEP)), x = P.x, y = P.y, c = camX, g = gtime, E = lv.enemies, i;
+    P.x = mix(pv.x, x, u, 30); P.y = mix(pv.y, y, u, 30); camX = mix(pv.c, c, u, 60); gtime = g - (1 - u) * STEP;
+    for (i = 0; i < E.length; i++) { E[i].ex = E[i].x; E[i].x = mix(E[i].px, E[i].x, u, 30); }
+    for (i = 0; i < parts.length; i++) { parts[i].ey = parts[i].y; parts[i].y -= parts[i].vy * (1 - u) * STEP; }
+    render(dt);
+    P.x = x; P.y = y; camX = c; gtime = g; for (i = 0; i < E.length; i++) E[i].x = E[i].ex; for (i = 0; i < parts.length; i++) parts[i].y = parts[i].ey;
   }
 
   function tileAt(tx, ty) {
@@ -447,9 +462,10 @@
     if (!str || uid === me.uid) return;
     var g = ghosts[uid]; if (!g) g = ghosts[uid] = { x: 0, y: 0, tx: 0, ty: 0, f: 1, a: 0, init: false };
     var p = String(str).split(',');
-    g.tx = +p[0]; g.ty = +p[1]; g.f = +p[2] || 1; g.a = +p[3] || 0; g.vx = +p[4] || 0; g.vy = +p[5] || 0;
-    if (!g.init) { g.x = g.tx; g.y = g.ty; g.init = true; }
+    L.trackPush(g, { x: +p[0], y: +p[1], f: +p[2] || 1, a: +p[3] || 0, vx: +p[4] || 0, vy: +p[5] || 0 }, performance.now() / 1000);
+    if (!g.init) { g.x = +p[0]; g.y = +p[1]; g.init = true; }
   }
+  function ghostStep(g) { var r = L.trackSample(g, performance.now() / 1000 - g.delay); g.x = r.x; g.y = r.y; g.f = r.f; g.a = r.a; g.vx = r.vx; g.vy = r.vy; }
   function removeGhost(uid) { delete ghosts[uid]; }
 
   /* ---------- วาด (ใช้ตัววาดร่วมใน render.js) ---------- */
@@ -460,8 +476,7 @@
     for (var i = 0; i < ids.length; i++) {
       var g = ghosts[ids[i]];
       if (!g.init) continue;
-      var k = Math.min(1, dt * 9);
-      g.x += (g.tx - g.x) * k; g.y += (g.ty - g.y) * k;
+      ghostStep(g);
       if (g.x < camX - 40 || g.x > camX + viewW + 40) continue;
       if (g.a === 4) continue; // เข้าปราสาทแล้ว
       var anim = g.a === 2 ? 'jump' : g.a === 3 ? 'ask' : g.a === 1 ? (Math.floor(gtime / 0.11) % 2 ? 'walk1' : 'walk2') : 'idle';
@@ -473,24 +488,25 @@
   }
 
   function avOf(av, id) { return Avatar.valid(av) ? av : Avatar.fallback(id); }
-  var ANIM = { idle: 'idle', walk1: 'walk', walk2: 'walk', jump: 'jump', ask: 'ask', hurt: 'hurt', cheer: 'cheer' }, NETANIM = ['idle', 'walk', 'jump', 'ask', 'idle'], skip = 0;
+  var ANIM = { idle: 'idle', walk1: 'walk', walk2: 'walk', jump: 'jump', ask: 'ask', hurt: 'hurt', cheer: 'cheer' }, NETANIM = ['idle', 'walk', 'jump', 'ask', 'idle'], skip = 0, hold = 0;
   function laneZ(uid) { return -0.45 - (L.hashStr(uid) % 7) * 0.13; }   // เพื่อนวิ่งเลนด้านหลัง ไม่ซ้อนทับกัน
 
   function render3d(dt) {
-    if (window.Quiz && Quiz.isOpen() && (skip = (skip + 1) % 3)) return;   // ขณะตอบคำถาม ลดเฟรมเพื่อประหยัดแบตเตอรี่
+    var qz = window.Quiz && Quiz.isOpen(); if (qz && (skip = (skip + 1) % 3)) { hold += dt; return; }   // ขณะตอบคำถาม ลดเฟรมเพื่อประหยัดแบตเตอรี่
+    dt += hold; hold = 0;
     var list = [], ids = Object.keys(ghosts), lab = [], i;
     for (i = 0; i < ids.length; i++) {
       var g = ghosts[ids[i]]; if (!g.init) continue;
-      var k = Math.min(1, dt * 9), ox = g.x; g.x += (g.tx - g.x) * k; g.y += (g.ty - g.y) * k;
+      ghostStep(g);
       if (g.a === 4) continue;
-      var sp = dt > 0 ? Math.abs(g.x - ox) / dt : 0; g.sp = (g.sp || 0) + (sp - (g.sp || 0)) * Math.min(1, dt * 8);
+      var sp = Math.abs(g.vx || 0); g.sp = (g.sp || 0) + (sp - (g.sp || 0)) * Math.min(1, dt * 8);
       var z = laneZ(ids[i]), an = NETANIM[g.a] || 'idle'; if (an === 'idle' && g.sp > 40) an = 'walk';
       list.push({ id: ids[i], x: g.x, y: g.y, h: NET_H, f: g.f, a: an, vx: Math.max(60, g.sp), vy: g.vy || 0, av: g.av, hi: false, z: z });
       if (g.x > camX - 40 && g.x < camX + viewW + 40) lab.push([g, z]);
     }
     var hidden = P.state === 'done' && P.finished;
     list.push({ id: me.uid, x: P.x, y: P.y, h: P.h, f: P.face, a: ANIM[P.anim] || 'idle', vx: P.vx, vy: P.vy, av: me.av, hi: true, z: 0, flip: P.flip > 0 ? 1 - P.flip / FLIP : 0, hide: hidden, blink: P.invuln > 0 && P.hurt <= 0 && Math.floor(P.invuln * 14) % 4 === 0 });
-    World3D.draw({ cx: camX + viewW / 2, fy: P.y + P.h, dt: dt, time: gtime, door: doorAnim, msg: msgRoom(), cp: P.cp, finished: P.finished, bump: bumpT, players: list });
+    World3D.draw({ cx: camX + viewW / 2, fy: P.y + P.h, dt: dt, time: gtime, slow: qz, door: doorAnim, msg: msgRoom(), cp: P.cp, finished: P.finished, bump: bumpT, players: list });
     // ชั้นตัวหนังสือ
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, rsW, rsH);
     lab.slice(0, 40).forEach(function (l) { var g = l[0], p = World3D.project(g.x + 8, g.y + NET_H - 40, l[1]); Render.tag(ctx, g.name || '', p.x, p.y - 4, 11, false); if (g.a === 3) Render.think(ctx, p.x + 16, p.y - 24); });

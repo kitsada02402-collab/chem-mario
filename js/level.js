@@ -148,5 +148,32 @@
     return level;
   }
 
-  window.Level = { build: build, TS: TS, H: H, GY: GY, T: T, ROOM_W: ROOM_W, DOOR_X: DOOR_X, rngFrom: rngFrom, hashStr: hashStr };
+  /* ---------- ไล่ตำแหน่งผู้เล่นคนอื่นให้ลื่น ----------
+   * push: เก็บตัวอย่างที่ได้รับ พร้อมเกลี่ยเวลาที่เน็ตส่งมาไม่สม่ำเสมอ   sample: ตำแหน่ง ณ เวลาย้อนหลังเล็กน้อย ลากเป็นเส้นโค้งตามความเร็วจริง */
+  function trackPush(g, s, now) {
+    var b = g.buf || (g.buf = []), l = b[b.length - 1]; if (!g.gap) { g.gap = 0.3; g.delay = 0.45; }
+    s.r = s.t = now;
+    if (l) {
+      var raw = now - l.r; if (raw > 0.015 && raw < 0.7) g.gap = g.gap * 0.8 + raw * 0.2;
+      var pred = l.t + g.gap; if (Math.abs(now - pred) < g.gap * 0.8) s.t = pred + (now - pred) * 0.3;
+      if (s.t < l.t + 0.01) s.t = l.t + 0.01;
+      if (s.t - l.t > Math.max(0.5, g.gap * 2)) b.push({ t: s.t - Math.min(0.3, g.gap), r: now, x: l.x, y: l.y, f: l.f, a: l.a, vx: 0, vy: 0 });   // ยืนนิ่งอยู่นาน แล้วเพิ่งออกเดิน
+    }
+    b.push(s); if (b.length > 60) b.shift();
+    g.delay += (Math.max(0.1, Math.min(0.55, g.gap * 1.5)) - g.delay) * 0.15;
+  }
+  function trackSample(g, rt) {
+    var b = g.buf, n = b.length, i; while (n > 3 && b[1].t < rt - 1) { b.shift(); n--; }
+    var A = b[0], Z = b[n - 1]; if (n === 1 || rt <= A.t) return A;
+    if (rt >= Z.t) { var ex = Math.min(rt - Z.t, 0.14); return { x: Z.x + (Z.a === 4 ? 0 : Z.vx * ex), y: Z.y, f: Z.f, a: Z.a, vx: Z.vx, vy: Z.vy }; }
+    for (i = 0; i < n - 1; i++) if (b[i + 1].t > rt) break;
+    A = b[i]; var B = b[i + 1], h = Math.max(0.001, B.t - A.t), u = (rt - A.t) / h, near = u < 0.5 ? A : B;
+    if (Math.abs(B.x - A.x) > 150 || Math.abs(B.y - A.y) > 160) return A;   // เกิดใหม่/วาร์ป ไม่ต้องไถ
+    function cur(p, q, v, w) { var u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * h * v + (3 * u2 - 2 * u3) * q + (u3 - u2) * h * w; }
+    var x = cur(A.x, B.x, A.vx, B.vx), y = A.a === 2 || B.a === 2 ? cur(A.y, B.y, A.vy, B.vy) : A.y + (B.y - A.y) * u;
+    x = Math.max(Math.min(A.x, B.x) - 3, Math.min(Math.max(A.x, B.x) + 3, x)); y = Math.max(Math.min(A.y, B.y) - 70, Math.min(Math.max(A.y, B.y), y));
+    return { x: x, y: y, f: near.f, a: near.a, vx: A.vx + (B.vx - A.vx) * u, vy: A.vy + (B.vy - A.vy) * u };
+  }
+
+  window.Level = { trackPush: trackPush, trackSample: trackSample, build: build, TS: TS, H: H, GY: GY, T: T, ROOM_W: ROOM_W, DOOR_X: DOOR_X, rngFrom: rngFrom, hashStr: hashStr };
 })();
