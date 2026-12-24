@@ -12,7 +12,7 @@
   var R = null, canvas = null, scene = null, cam = null, sun = null, hemi = null, env = null, tex = {}, mat = {}, geo = {}, ok = null, host = null;
   var W = 640, Hh = 360, dpr = 1, Q = 3, qLock = false, uT = { value: 0 }, IMG = window.IMG_BASE || 'img/';
   var lv = null, chunks = {}, world = null, back = null, roomG = null, castleG = null, doorM = null, boardTex = null, boardMsg = null, coinMesh = null, enemyM = [], avs = {}, flags = [], shadowBlob = null, camS = { x: 0, y: 0, init: false };
-  var tmpM = new T3.Matrix4(), tmpQ = new T3.Quaternion(), tmpV = new T3.Vector3(), tmpS = new T3.Vector3(), tmpE = new T3.Euler(), UP = new T3.Vector3(0, 1, 0);
+  var lamp = null, tmpM = new T3.Matrix4(), tmpQ = new T3.Quaternion(), tmpV = new T3.Vector3(), tmpS = new T3.Vector3(), tmpE = new T3.Euler(), UP = new T3.Vector3(0, 1, 0);
 
   function hash(a, b) { var n = Math.imul((a | 0) * 374761393 + (b | 0) * 668265263, 1274126177); n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
   function supported() {
@@ -34,7 +34,7 @@
     canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); });
     scene = new T3.Scene(); scene.fog = new T3.Fog(0xb4d2e8, 45, 330);
     cam = new T3.PerspectiveCamera(FOV, 16 / 9, 1, 420);
-    sun = new T3.DirectionalLight(0xfff0d8, 3.1); sun.castShadow = Q > 1; sun.shadow.normalBias = .03; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun); scene.add(sun.target);
+    lamp = new T3.AmbientLight(0xffe2b0, 0); scene.add(lamp); sun = new T3.DirectionalLight(0xfff0d8, 3.1); sun.castShadow = Q > 1; sun.shadow.normalBias = .03; sun.shadow.bias = -.0004; sun.shadow.radius = 3; scene.add(sun); scene.add(sun.target);
     hemi = new T3.HemisphereLight(0xcfe6ff, 0x7d7a52, 1.05); scene.add(hemi);
     makeEnv(); makeMats(); makeBack(); applyQ();
     return true;
@@ -292,7 +292,6 @@
     // กระถางต้นไม้
     var pt = add(new T3.CylinderGeometry(.3, .21, .5, 20), new T3.MeshStandardMaterial({ color: 0xb5633c, roughness: .85 }), 1.5, .25, -2.7); var bu = new T3.Mesh(geo.bush, mat.leaf); bu.position.set(1.5, .4, -2.7); bu.scale.setScalar(1.05); bu.castShadow = true; g.add(bu);
     doorM = new T3.Group(); var dw = new T3.Mesh(uvb(.22, 3, 2.1, .5), mat.wood); dw.castShadow = true; doorM.add(dw); [-.62, .62].forEach(function (y) { var p = new T3.Mesh(new T3.BoxGeometry(.28, 1, 1.5), mat.wood); p.position.y = y; doorM.add(p); }); var kn = new T3.Mesh(new T3.SphereGeometry(.09, 14, 10), mat.gold); kn.position.set(-.17, -.1, .85); doorM.add(kn); doorM.position.set(D + .5, 1.5, -.4); g.add(doorM);
-    var rl = new T3.PointLight(0xffe2b0, 26, 16, 1.7); rl.position.set(7, 7.4, .8); g.add(rl);
     return g;
   }
   var skyP = null;
@@ -360,6 +359,7 @@
       if (!near && (ck < c0 - 12 || ck > c1 + KEEP)) { dropChunk(ck); }
     }
     if (cold.length) warm();
+    lamp.intensity = .7 * Math.max(0, Math.min(1, (DOOR_X + 5 - cx) / 5));   // แสงไฟในห้องเรียน หรี่ลงเมื่อเดินออก (ไม่เปิดปิดดวงไฟ เพราะการ์ดจอต้องเตรียมคำสั่งใหม่ทั้งฉากจนสะดุด)
     roomG.visible = cx - hw < DOOR_X + 6; if (roomG.visible) { board(o.msg); if (doorM) doorM.position.y = 1.5 + 3.05 * (o.door || 0); }
     // กล่องคำถามและอิฐที่ถูกชน
     for (var n in chunks) {
@@ -412,7 +412,7 @@
   function setStage(i, s) { if (!st) return; var S = st, old = S.avs[i]; if (old && old.str === s) return; var n = S.o.list.length, a = Avatar.create(s, { hi: true, onReady: function () { if (old) old.dispose(); if (S.pend && S.pend[i] !== a) return; a.root.visible = true; } }); S.pend = S.pend || {}; if (S.pend[i] && S.pend[i] !== old) S.pend[i].dispose(); S.pend[i] = a; if (old) { a.root.visible = false; a.t = old.t; a.cur = old.cur; } a.root.position.set((i - (n - 1) / 2) * (S.o.dx || .9), 0, (i % 2 ? -.45 : 0)); S.avs[i] = a; S.g.add(a.root); }
   var HP = ['wave', 'model', 'idle', 'cheer', 'model', 'wave'];
   function stageFrame(S, dt) {
-    var w = S.h.clientWidth, h = S.h.clientHeight; if (w < 2 || h < 2) return; if (w !== W || h !== Hh || S.dp !== dpr) { S.dp = dpr; size(w, h); } uT.value = S.t; perf(false); R.shadowMap.needsUpdate = true;
+    var w = S.h.clientWidth, h = S.h.clientHeight; if (w < 2 || h < 2) return; if (w !== W || h !== Hh || S.dp !== dpr) { S.dp = dpr; size(w, h); } uT.value = S.t; perf(false); lamp.intensity = 0; R.shadowMap.needsUpdate = true;
     var d = S.o.mode === 'dress', as = w / h; S.zoom += (S.tz - S.zoom) * Math.min(1, dt * 6); S.focusY += (S.ftY - S.focusY) * Math.min(1, dt * 6); if (d) { S.yaw += (S.tyaw - S.yaw) * Math.min(1, dt * 9); }
     var vh = d ? 2.15 - 1.42 * S.zoom : Math.max(S.o.vh || 2.5, (S.o.list.length * (S.o.dx || .9) + .5) / as), rs = d ? Math.min(.3, 62 / h) : 0; vh /= 1 - rs * .85; var ds = vh / 2 / Math.tan(FOV * Math.PI / 360), fy = d ? S.focusY - vh * rs * .42 : vh * (S.o.fy || .34); var ox = d ? 0 : vh * as * (S.o.ox || 0); cam.position.set(ox, fy + (d ? .16 : .35), ds); cam.lookAt(ox, fy, 0); cam.updateMatrixWorld();
     var sc = sun.shadow.camera; if (sc.right !== 4) { sc.left = -4; sc.right = 4; sc.top = 4; sc.bottom = -4; sc.near = 1; sc.far = 40; sc.updateProjectionMatrix(); } sun.target.position.set(0, .8, 0); sun.position.set(-5, 11, 9);
